@@ -18,7 +18,10 @@ def get_provider(
         from app.llm.gemini_provider import GeminiProvider
 
         key = api_key or _secret(settings.gemini_api_key)
-        return GeminiProvider(model, api_key=key, tier=settings.gemini_tier)
+        fallbacks = [m.strip() for m in settings.gemini_fallback_models.split(",") if m.strip()]
+        return GeminiProvider(
+            model, api_key=key, tier=settings.gemini_tier, fallback_models=fallbacks
+        )
 
     raise NotImplementedError(
         f"LLM provider '{settings.llm_provider}' is not implemented yet (planned for Phase 9)."

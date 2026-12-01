@@ -5,18 +5,18 @@
 
 ## Current status
 
-- **Current phase:** Phase 1 built and verified end to end with a scripted LLM. A live Claude run is still pending (needs an API key). Phase 2 is next.
+- **Current phase:** Phase 1 ✅ done, verified live on Gemini (free tier). Phase 2 is next.
 - **Next step:** see "Next up" below
 - **Blockers:**
-  - No `ANTHROPIC_API_KEY` yet. Create `.env` from `.env.example` to run a real model call.
   - Docker is not installed (needed for Postgres from Phase 3, and to verify `docker compose up`). Install Docker Desktop or OrbStack.
+  - No `ANTHROPIC_API_KEY` (only needed later, for Claude benchmarks and demo recordings).
 
 ## Phase checklist
 
 | Phase | Status |
 |---|---|
 | 0. Setup | ✅ done (Docker build unverified) |
-| 1. One-shot generation (+ LLM provider interface) | ✅ done (live LLM run unverified) |
+| 1. One-shot generation (+ LLM provider interface) | ✅ done (live on Gemini; Claude adapter not yet run live) |
 | 2. Diff and scoring | ⬜ |
 | 3. Agent loop (LangGraph) | ⬜ |
 | 4. RAG (component docs) | ⬜ |
@@ -54,7 +54,11 @@
 - [x] Frontend: upload panel, live agent steps (time, cost, tokens, cache), Preview (sandboxed iframe, scaled), Original, streaming Code, Analysis tabs (7 tests)
 - [x] End-to-end check in Chrome with real backend + renderer + frontend and a scripted LLM
 - [x] Gemini adapter (`backend/app/llm/gemini_provider.py`) + provider default models + `GEMINI_TIER` (9 tests; request validated against the SDK's own request model)
-- [ ] Live run with a real model: Gemini free tier first (needs `GEMINI_API_KEY` in `.env`), Claude later
+- [x] Live run on Gemini free tier: `pricing.png` → build OK, render OK, no console errors, $0, ~116 s. `gemini-3.8-flash` returned 503 "high demand", so `gemini-3.5-flash-lite` handled both calls via the new fallback.
+- [x] Gemini resilience: both SDK error families mapped (503 → `LLMUnavailableError`), SDK retries capped at 2, fallback models (`GEMINI_FALLBACK_MODELS`, only before any output streams), 5-minute cooldown for a failing model (13 Gemini tests)
+- [ ] Live run with Claude (later, when there is an Anthropic key)
+
+**First live result vs original:** layout, all text, colors, icons and the featured card match. Differences: cards wider/taller (the original uses a ~1040 px container), page background white instead of slate-50, nav "Pricing" bold. These are what the Phase 2 diff and the Phase 3 loop should catch.
 
 ## Decisions log
 
@@ -89,7 +93,7 @@
 
 - Added the Gemini adapter so development can run on the free tier (46 → 55 tests).
 
+- `.env` created by the user with a Gemini key (free tier). First live run succeeded after adding fallback handling for 503 "high demand" errors.
+
 ## Next up
-1. Get a free Gemini key at https://aistudio.google.com/api-keys, create `.env` from `.env.example` (`LLM_PROVIDER=gemini` is already the default) and paste it after `GEMINI_API_KEY=`. Then run `data/samples/pricing.png` through the app and tick the last Phase 1 box. A first real run may reveal differences from the SDK fakes in `tests/test_gemini.py`; fix those first.
-2. Install Docker Desktop or OrbStack; run `docker compose up --build`.
-3. Phase 2: renderer `POST /diff` (pixelmatch + SSIM + worst regions, using sharp), backend scoring after render, Overlay and Diff tabs in the UI.
+1. Phase 2: renderer `POST /diff` (pixelmatch + SSIM + worst regions, using sharp), backend scoring after render, Overlay and Diff tabs in the UI.

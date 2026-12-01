@@ -9,12 +9,15 @@ Notes:
 
 import base64
 import copy
+import logging
 import time
 from collections.abc import Sequence
 from typing import Any, Literal
 
 from google import genai
-from google.genai._gaos.errors import GenAiError  # SDK base class for HTTP errors
+from google.genai import _interactions_errors as interactions_errors
+from google.genai import types as genai_types
+from google.genai._gaos.errors import GenAiError
 from pydantic import ValidationError
 
 from app.llm.base import (
@@ -26,14 +29,29 @@ from app.llm.base import (
     LLMOutputError,
     LLMRateLimitError,
     LLMTruncatedError,
+    LLMUnavailableError,
     OnText,
     T,
     Usage,
 )
 from app.llm.pricing import cost_usd
 
+log = logging.getLogger(__name__)
+
 STRUCTURED_MAX_TOKENS = 32_000
 STREAM_MAX_TOKENS = 64_000
+
+# The SDK raises HTTP errors from two exception families, depending on where they occur.
+_SDK_HTTP_ERRORS = (GenAiError, interactions_errors.APIStatusError)
+_SDK_CONNECTION_ERRORS = (interactions_errors.APIConnectionError,)
+
+# After a model is overloaded or rate-limited, skip it for this long (shared across runs,
+# since Gemini limits are per project).
+MODEL_COOLDOWN_SECONDS = 300
+_cooldown_until: dict[str, float] = {}
+
+# Keep the SDK's own retries short, so a fallback model gets a chance quickly.
+_RETRY = genai_types.HttpRetryOptions(attempts=2, initial_delay=2.0, max_delay=8.0)
 
 # Thinking levels each model accepts (Gemini "Thinking" docs).
 THINKING_LEVELS: dict[str, tuple[str, ...]] = {
@@ -82,11 +100,15 @@ class GeminiProvider:
         model: str,
         api_key: str | None = None,
         tier: Literal["free", "paid"] = "free",
+        fallback_models: Sequence[str] = (),
         client: genai.Client | None = None,
     ):
         self.model = model
         self.tier = tier
-        self._client = client or genai.Client(api_key=api_key)
+        self.fallback_models = [m for m in fallback_models if m and m != model]
+        self._client = client or genai.Client(
+            api_key=api_key, http_options=genai_types.HttpOptions(retry_options=_RETRY)
+        )
 
     def build_request(
         self,
@@ -118,6 +140,7 @@ class GeminiProvider:
             "input": content,
             "generation_config": generation_config,
             "stream": True,
+            "_effort": effort,  # internal: used to pick thinking levels for fallback models
         }
         if output_schema is not None:
             request["response_format"] = {
@@ -142,6 +165,45 @@ class GeminiProvider:
     async def _run(
         self, step: str, request: dict[str, Any], on_text: OnText | None = None
     ) -> tuple[str, LLMCall]:
+        """Runs the request, moving to a fallback model if the current one is overloaded or
+        rate-limited, but only while no output has been streamed yet."""
+        candidates = [self.model, *self.fallback_models]
+        # Skip models that recently failed (they'd waste time on retries), but always keep the
+        # last candidate so there is something to try.
+        now = time.monotonic()
+        models = [m for m in candidates[:-1] if _cooldown_until.get(m, 0) <= now]
+        models.append(candidates[-1])
+        for i, model in enumerate(models):
+            # Thinking levels differ per model, so recompute them for each attempt.
+            config = {
+                k: v for k, v in request["generation_config"].items() if k != "thinking_level"
+            }
+            if level := thinking_level(model, request["_effort"]):
+                config["thinking_level"] = level
+            attempt = {**request, "model": model, "generation_config": config}
+            streamed = False
+
+            async def tracking(text: str) -> None:
+                nonlocal streamed
+                streamed = True
+                if on_text is not None:
+                    await on_text(text)
+
+            try:
+                return await self._run_once(step, model, attempt, tracking)
+            except (LLMUnavailableError, LLMRateLimitError) as e:
+                _cooldown_until[model] = time.monotonic() + MODEL_COOLDOWN_SECONDS
+                if streamed or i == len(models) - 1:
+                    raise
+                log.warning(
+                    "Gemini %s unavailable (%s); falling back to %s", model, e, models[i + 1]
+                )
+        raise AssertionError("unreachable")
+
+    async def _run_once(
+        self, step: str, model: str, request: dict[str, Any], on_text: OnText
+    ) -> tuple[str, LLMCall]:
+        request = {k: v for k, v in request.items() if not k.startswith("_")}
         started = time.perf_counter()
         parts: list[str] = []
         usage = Usage()
@@ -155,8 +217,7 @@ class GeminiProvider:
                     delta = event.delta
                     if getattr(delta, "type", None) == "text" and delta.text:
                         parts.append(delta.text)
-                        if on_text is not None:
-                            await on_text(delta.text)
+                        await on_text(delta.text)
                 elif kind == "interaction.completed":
                     interaction = event.interaction
                     # With automatic continuation, each hop ends with its own completed event
@@ -172,22 +233,31 @@ class GeminiProvider:
                 elif kind == "error":
                     message = getattr(event.error, "message", None) or "unknown error"
                     raise LLMError(f"Gemini error: {message}")
-        except GenAiError as e:
-            if e.status_code in (401, 403):
+        except _SDK_HTTP_ERRORS as e:
+            status_code = getattr(e, "status_code", None)
+            detail = getattr(e, "message", None) or str(e)
+            if status_code in (401, 403):
                 raise LLMAuthError("The Gemini API key was rejected.") from e
-            if e.status_code == 429:
+            if status_code == 429:
                 raise LLMRateLimitError(
-                    "Gemini rate limit reached (the free tier has low per-minute and "
-                    "per-day limits). Wait a minute and try again."
+                    f"Gemini rate limit reached for {model} (the free tier has low per-minute "
+                    "and per-day limits). Wait a minute and try again."
                 ) from e
-            raise LLMError(f"Gemini API error {e.status_code}: {e.message}") from e
+            if status_code is not None and status_code >= 500:
+                raise LLMUnavailableError(
+                    f"Gemini {model} is busy or unavailable right now ({status_code}). "
+                    "Try again in a few minutes."
+                ) from e
+            raise LLMError(f"Gemini API error {status_code}: {detail}") from e
+        except _SDK_CONNECTION_ERRORS as e:
+            raise LLMUnavailableError("Could not reach the Gemini API.") from e
 
         call = LLMCall(
             step=step,
             provider=self.name,
-            model=self.model,
+            model=model,
             usage=usage,
-            cost_usd=0.0 if self.tier == "free" else cost_usd(self.model, usage),
+            cost_usd=0.0 if self.tier == "free" else cost_usd(model, usage),
             latency_ms=int((time.perf_counter() - started) * 1000),
             stop_reason=status,
             request_id=interaction_id,

@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr | None = None
     # "free": Gemini free tier (no cost; Google may use content to improve its products).
     gemini_tier: Literal["free", "paid"] = "free"
+    # Tried in order when the main Gemini model is overloaded or rate-limited (comma-separated).
+    gemini_fallback_models: str = "gemini-3.5-flash-lite"
     openai_api_key: SecretStr | None = None
 
     # App mode

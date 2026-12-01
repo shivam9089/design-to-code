@@ -2,17 +2,32 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+from google.genai import _interactions_errors as interactions_errors
 from google.genai._gaos.errors import GenAiError
 from pydantic import SecretStr
 
 from app.agent.schemas import LayoutAnalysis
 from app.core.config import Settings
-from app.llm.base import LLMError, LLMImage, LLMRateLimitError, LLMTruncatedError
+from app.llm import gemini_provider
+from app.llm.base import (
+    LLMError,
+    LLMImage,
+    LLMRateLimitError,
+    LLMTruncatedError,
+    LLMUnavailableError,
+)
 from app.llm.gemini_provider import GeminiProvider, inline_refs, thinking_level
 from app.llm.registry import get_provider
 from tests.fakes import sample_analysis
 
 IMAGE = LLMImage(media_type="image/png", data=b"\x89PNG fake")
+
+
+@pytest.fixture(autouse=True)
+def reset_cooldowns():
+    gemini_provider._cooldown_until.clear()
+    yield
+    gemini_provider._cooldown_until.clear()
 
 
 def delta(text: str):
@@ -155,4 +170,89 @@ def test_registry_picks_gemini_with_default_model():
     settings = Settings(_env_file=None, llm_provider="gemini", gemini_api_key=SecretStr("k"))
     provider = get_provider(settings)
     assert provider.name == "gemini" and provider.model == "gemini-3.8-flash"
+    assert provider.fallback_models == ["gemini-3.5-flash-lite"]
     assert settings.server_key_configured
+
+
+def overloaded() -> Exception:
+    """The error the real API returned on 2026-12-02 ("high demand", 503)."""
+    response = httpx.Response(503, request=httpx.Request("POST", "https://example.test"))
+    return interactions_errors.InternalServerError(
+        "gemini-3.8-flash is currently experiencing high demand", response=response, body=None
+    )
+
+
+class PerModelClient:
+    """Fails for the listed models (optionally after streaming some text), succeeds otherwise."""
+
+    def __init__(self, fail: dict[str, Exception], stream_before_failing: bool = False):
+        self.models: list[str] = []
+        self.requests: list[dict] = []
+
+        async def create(**kwargs):
+            self.models.append(kwargs["model"])
+            self.requests.append(kwargs)
+            error = fail.get(kwargs["model"])
+            if error and not stream_before_failing:
+                raise error
+
+            class Stream:
+                def __aiter__(self):
+                    async def gen():
+                        yield delta("partial ")
+                        if error:
+                            raise error
+                        yield completed()
+
+                    return gen()
+
+            return Stream()
+
+        self.aio = SimpleNamespace(interactions=SimpleNamespace(create=create))
+
+
+async def test_overloaded_model_falls_back_before_any_output():
+    client = PerModelClient(fail={"gemini-3.8-flash": overloaded()})
+    provider = GeminiProvider(
+        "gemini-3.8-flash", fallback_models=["gemini-3.5-flash-lite"], client=client
+    )
+    text, call = await provider.stream_text(step="generate", system="s", prompt="p", effort="xhigh")
+
+    assert client.models == ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
+    assert call.model == "gemini-3.5-flash-lite" and text == "partial "
+    # Thinking level is recomputed for the fallback model; internal keys never reach the SDK.
+    assert client.requests[1]["generation_config"]["thinking_level"] == "high"
+    assert all("_effort" not in r for r in client.requests)
+
+
+async def test_no_fallback_once_output_has_streamed():
+    client = PerModelClient(fail={"gemini-3.8-flash": overloaded()}, stream_before_failing=True)
+    provider = GeminiProvider(
+        "gemini-3.8-flash", fallback_models=["gemini-3.5-flash-lite"], client=client
+    )
+    with pytest.raises(LLMUnavailableError, match="busy"):
+        await provider.stream_text(step="generate", system="s", prompt="p")
+    assert client.models == ["gemini-3.8-flash"]  # retrying would duplicate streamed text
+
+
+async def test_all_models_unavailable_raises_clear_error():
+    client = PerModelClient(
+        fail={"gemini-3.8-flash": overloaded(), "gemini-3.5-flash-lite": overloaded()}
+    )
+    provider = GeminiProvider(
+        "gemini-3.8-flash", fallback_models=["gemini-3.5-flash-lite"], client=client
+    )
+    with pytest.raises(LLMUnavailableError) as exc:
+        await provider.stream_text(step="generate", system="s", prompt="p")
+    assert exc.value.kind == "unavailable"
+
+
+async def test_overloaded_model_is_skipped_on_the_next_call():
+    client = PerModelClient(fail={"gemini-3.8-flash": overloaded()})
+    provider = GeminiProvider(
+        "gemini-3.8-flash", fallback_models=["gemini-3.5-flash-lite"], client=client
+    )
+    await provider.stream_text(step="analyze", system="s", prompt="p")
+    await provider.stream_text(step="generate", system="s", prompt="p")
+    # Second call goes straight to the fallback instead of waiting on the busy model again.
+    assert client.models == ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.5-flash-lite"]

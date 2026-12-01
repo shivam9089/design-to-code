@@ -53,6 +53,12 @@ class LLMRateLimitError(LLMError):
     kind = "rate_limited"
 
 
+class LLMUnavailableError(LLMError):
+    """The provider is overloaded or erroring (5xx); retrying later or elsewhere may work."""
+
+    kind = "unavailable"
+
+
 class LLMRefusalError(LLMError):
     kind = "refusal"
 
