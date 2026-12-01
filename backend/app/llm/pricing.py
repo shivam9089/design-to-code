@@ -1,0 +1,42 @@
+"""Per-model prices in USD per 1M tokens.
+
+Cache writes use the 5-minute TTL rate (1.25x input). Values marked "assumed" follow the
+usual 0.1x-input cache-read ratio; check the pricing page and update them when they change.
+"""
+
+from dataclasses import dataclass
+
+from app.llm.base import Usage
+
+
+@dataclass(frozen=True)
+class ModelPrice:
+    input: float
+    output: float
+    cache_read: float
+    cache_write: float
+
+
+PRICES: dict[str, ModelPrice] = {
+    "claude-opus-5-5": ModelPrice(input=4.00, output=20.00, cache_read=0.20, cache_write=5.00),
+    "claude-sonnet-5-5": ModelPrice(input=2.00, output=10.00, cache_read=0.10, cache_write=2.50),
+    # Prompts up to 100K tokens (higher rates above that). Cache read assumed.
+    "claude-haiku-5-5": ModelPrice(input=0.10, output=0.50, cache_read=0.01, cache_write=0.125),
+    # Possible server-side fallback targets. Cache reads assumed.
+    "claude-opus-5": ModelPrice(input=5.00, output=25.00, cache_read=0.50, cache_write=6.25),
+    "claude-opus-4-8": ModelPrice(input=5.00, output=25.00, cache_read=0.50, cache_write=6.25),
+    "claude-sonnet-5": ModelPrice(input=2.00, output=10.00, cache_read=0.20, cache_write=2.50),
+}
+
+
+def cost_usd(model: str, usage: Usage) -> float | None:
+    price = PRICES.get(model)
+    if price is None:
+        return None
+    total = (
+        usage.input_tokens * price.input
+        + usage.output_tokens * price.output
+        + usage.cache_read_input_tokens * price.cache_read
+        + usage.cache_creation_input_tokens * price.cache_write
+    )
+    return round(total / 1_000_000, 6)

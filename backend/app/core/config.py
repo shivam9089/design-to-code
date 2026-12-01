@@ -1,4 +1,5 @@
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic import SecretStr
@@ -27,7 +28,11 @@ class Settings(BaseSettings):
     # Services
     database_url: str = "postgresql://d2c:d2c@localhost:5432/d2c"
     renderer_url: str = "http://localhost:4001"
+    renderer_timeout_s: float = 60.0
     cors_origins: str = "http://localhost:5173"
+
+    # Storage (runs, recordings). Relative paths resolve from the backend/ folder.
+    data_dir: Path = Path("../data")
 
     @property
     def cors_origin_list(self) -> list[str]:

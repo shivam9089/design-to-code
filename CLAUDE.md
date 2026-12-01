@@ -17,6 +17,13 @@ A screenshot → React/Tailwind code agent. Python (FastAPI + LangGraph) backend
 - Renderer: `cd renderer && npm run dev` (port 4001) · tests `npm test` · types `npm run typecheck`
 - Frontend: `cd frontend && npm run dev` (port 5173, proxies `/api` to 8000) · tests `npm test` · lint `npm run lint` · build `npm run build`
 - Everything: `make dev-*`, `make test` (see `Makefile`)
+- Sample screenshot from TSX: `cd renderer && npm run snapshot -- ../data/samples/pricing.tsx 1280 800`
+
+## Where things are
+- Pipeline (analyze → generate → render): `backend/app/agent/pipeline.py`; prompts: `backend/app/agent/prompts/*.v1.md`
+- Claude adapter: `backend/app/llm/anthropic_provider.py`; prices: `backend/app/llm/pricing.py`
+- Run data on disk: `data/runs/<run_id>/` (images, `analysis.json`, `files.json`, `events.jsonl`, `llm_calls.jsonl`), gitignored
+- Backend tests use fakes from `backend/tests/fakes.py`; they never call the real API
 
 ## Rules
 - LLM calls go through `backend/app/llm/` (provider interface). Agent nodes never import a vendor SDK directly.

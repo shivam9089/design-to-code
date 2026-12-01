@@ -35,6 +35,9 @@ services:
       DATABASE_URL: postgresql://d2c:d2c@postgres:5432/d2c
       RENDERER_URL: http://renderer:4001
       CORS_ORIGINS: http://localhost:5173
+      DATA_DIR: /data
+    volumes:
+      - ./data:/data
     ports:
       - "8000:8000"
     depends_on:

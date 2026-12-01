@@ -5,16 +5,18 @@
 
 ## Current status
 
-- **Current phase:** Phase 0 (Setup) done, except the Docker verification. Phase 1 is next.
+- **Current phase:** Phase 1 built and verified end to end with a scripted LLM. A live Claude run is still pending (needs an API key). Phase 2 is next.
 - **Next step:** see "Next up" below
-- **Blockers:** Docker is not installed on the development machine (needed for Postgres from Phase 1 on, and to verify `docker compose up`). Install Docker Desktop or OrbStack.
+- **Blockers:**
+  - No `ANTHROPIC_API_KEY` yet. Create `.env` from `.env.example` to run a real model call.
+  - Docker is not installed (needed for Postgres from Phase 3, and to verify `docker compose up`). Install Docker Desktop or OrbStack.
 
 ## Phase checklist
 
 | Phase | Status |
 |---|---|
 | 0. Setup | ✅ done (Docker build unverified) |
-| 1. One-shot generation (+ LLM provider interface) | ⬜ |
+| 1. One-shot generation (+ LLM provider interface) | ✅ done (live LLM run unverified) |
 | 2. Diff and scoring | ⬜ |
 | 3. Agent loop (LangGraph) | ⬜ |
 | 4. RAG (component docs) | ⬜ |
@@ -40,6 +42,19 @@
 - [x] Verified locally: all tests pass; backend ↔ renderer health check works; frontend proxy `/api` → backend works
 - [ ] Verify `docker compose up --build` once Docker is installed
 
+### Phase 1 tasks
+
+- [x] Renderer `POST /render`: esbuild bundle (virtual files, import allow-list), Tailwind inlined, offline Chromium screenshot, build/runtime errors returned as data (12 tests)
+- [x] Renderer `npm run snapshot` script + sample design `data/samples/pricing.{tsx,png}`
+- [x] `backend/app/llm/`: `LLMProvider` interface, Anthropic adapter (streaming, structured outputs, effort, prompt caching, refusal fallbacks, typed errors), pricing, registry
+- [x] Image upload: validation, retina detection, viewport inference, reference/LLM copies
+- [x] Pipeline: analyze (structured `LayoutAnalysis`) → generate (streamed TSX) → render; per-call cost logging; per-run cost cap
+- [x] Run storage on disk (`data/runs/<id>/`) + event bus + SSE with Last-Event-ID resume
+- [x] API: `POST /api/runs`, `GET /api/runs/{id}`, `GET /api/runs/{id}/events`, `GET /api/runs/{id}/assets/{name}` (27 backend tests)
+- [x] Frontend: upload panel, live agent steps (time, cost, tokens, cache), Preview (sandboxed iframe, scaled), Original, streaming Code, Analysis tabs (7 tests)
+- [x] End-to-end check in Chrome with real backend + renderer + frontend and a scripted LLM
+- [ ] Live run with Claude (Haiku 5.5 for development) once `.env` has a key
+
 ## Decisions log
 
 | Date | Decision |
@@ -51,6 +66,10 @@
 | 2026-12-02 | Embeddings: local bge/CLIP by default (free) |
 | 2026-12-02 | Public demo: replay mode (recorded runs) + bring-your-own-key live runs |
 | 2026-12-02 | Langfuse deferred to Phase 7 (self-hosted v3 needs several extra containers; Langfuse Cloud free tier is an option) |
+| 2026-12-02 | Phase 1 stores runs as files (`data/runs/<id>/`: images, analysis, code, `events.jsonl`, `llm_calls.jsonl`) instead of Postgres. Postgres arrives with the LangGraph checkpointer in Phase 3. `events.jsonl` doubles as the Phase 8 replay recording. |
+| 2026-12-02 | Phase 1 pipeline is plain async Python; LangGraph replaces it in Phase 3 when the loop arrives |
+| 2026-12-02 | Every Claude request uses the beta endpoint with `fallbacks="default"` (server-side refusal fallback); models without fallback support run the request alone |
+| 2026-12-02 | Generated HTML is served as `text/plain` and previewed only in an iframe without `allow-same-origin` |
 
 ## Session log
 
@@ -60,7 +79,12 @@
 - Phase 0 built and verified locally (backend 3 tests, renderer 1, frontend 2; lint and build clean).
 - The health endpoint reports Postgres as unavailable (expected: no Docker yet).
 
+### 2026-12-02: Session 1 (continued)
+- Built Phase 1 end to end; all 46 tests pass (27 backend, 12 renderer, 7 frontend).
+- Verified in Chrome with a scripted LLM: upload → live steps → scaled preview. Fixed a preview-scaling bug found there.
+- No API key is configured yet, so a real Claude call has not run.
+
 ## Next up
-1. Install Docker Desktop or OrbStack, then run `docker compose up --build` and tick the last Phase 0 box.
-2. Create `.env` from `.env.example` with `ANTHROPIC_API_KEY` and `LLM_MODEL=claude-haiku-5-5` for development.
-3. Phase 1: `backend/app/llm/` (provider interface, Anthropic adapter, pricing, usage logging) → upload endpoint → `analyze` + `generate` → renderer `/render` (esbuild + Tailwind + Playwright) → preview iframe.
+1. Create `.env` from `.env.example` with `ANTHROPIC_API_KEY` (keep `LLM_MODEL=claude-haiku-5-5`), then run `data/samples/pricing.png` through the app and tick the last Phase 1 box. Check `usage.cache_read_input_tokens` > 0 on the generate call.
+2. Install Docker Desktop or OrbStack; run `docker compose up --build`.
+3. Phase 2: renderer `POST /diff` (pixelmatch + SSIM + worst regions, using sharp), backend scoring after render, Overlay and Diff tabs in the UI.

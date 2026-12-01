@@ -1,6 +1,53 @@
+import { useQuery } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
+import { fetchHealth } from './api/health.ts'
+import { Workspace } from './features/run/Workspace.tsx'
 import { StatusPage } from './features/status/StatusPage.tsx'
 
-// Phase 0: the app is a system status page. Phase 1 replaces it with the upload → run workspace.
+function useHash() {
+  const [hash, setHash] = useState(window.location.hash)
+  useEffect(() => {
+    const onChange = () => setHash(window.location.hash)
+    window.addEventListener('hashchange', onChange)
+    return () => window.removeEventListener('hashchange', onChange)
+  }, [])
+  return hash
+}
+
+function HealthBadge() {
+  const { data, isError } = useQuery({
+    queryKey: ['health'],
+    queryFn: fetchHealth,
+    refetchInterval: 15000,
+    retry: false,
+  })
+  const ok = data?.status === 'ok'
+  const label = isError ? 'backend offline' : data ? `system ${data.status}` : 'checking…'
+  return (
+    <a href="#status" className="flex items-center gap-2 text-xs text-slate-500 hover:text-slate-700">
+      <span
+        className={`size-2 rounded-full ${isError ? 'bg-rose-500' : ok ? 'bg-emerald-500' : 'bg-amber-400'}`}
+      />
+      {label}
+    </a>
+  )
+}
+
 export default function App() {
-  return <StatusPage />
+  const hash = useHash()
+  return (
+    <div className="min-h-screen bg-white text-slate-900">
+      <header className="border-b border-slate-200">
+        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3">
+          <a href="#" className="font-semibold tracking-tight">
+            Design-to-Code Agent
+          </a>
+          <HealthBadge />
+        </div>
+      </header>
+      <div className="mx-auto max-w-7xl px-6 py-8">
+        {hash === '#status' ? <StatusPage /> : <Workspace />}
+      </div>
+    </div>
+  )
 }

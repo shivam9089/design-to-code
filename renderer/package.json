@@ -12,10 +12,16 @@
     "start": "node dist/index.js",
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "snapshot": "tsx scripts/snapshot.ts"
   },
   "dependencies": {
-    "fastify": "^5.12.8"
+    "@tailwindcss/browser": "^4.3.5",
+    "esbuild": "^0.28.2",
+    "fastify": "^5.12.8",
+    "playwright": "^1.65.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",

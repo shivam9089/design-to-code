@@ -9,6 +9,10 @@ dependencies = [
     "pydantic-settings>=2.6",
     "httpx>=0.28",
     "psycopg[binary]>=3.2",
+    "anthropic>=2.16.0",
+    "pillow>=13.0.0",
+    "python-multipart>=0.0.34",
+    "sse-starlette>=3.7.1",
 ]
 
 [dependency-groups]
