@@ -1,0 +1,46 @@
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """App settings, read from environment variables or the repo-root `.env` file."""
+
+    model_config = SettingsConfigDict(
+        env_file=("../.env", ".env"), env_file_encoding="utf-8", extra="ignore"
+    )
+
+    # LLM
+    llm_provider: Literal["anthropic", "openai", "ollama"] = "anthropic"
+    llm_model: str = "claude-opus-5-5"
+    anthropic_api_key: SecretStr | None = None
+    openai_api_key: SecretStr | None = None
+
+    # App mode
+    app_mode: Literal["live", "replay"] = "live"
+    byok_enabled: bool = False
+    record_runs: bool = False
+    max_run_cost_usd: float = 1.50
+
+    # Services
+    database_url: str = "postgresql://d2c:d2c@localhost:5432/d2c"
+    renderer_url: str = "http://localhost:4001"
+    cors_origins: str = "http://localhost:5173"
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def server_key_configured(self) -> bool:
+        key = {"anthropic": self.anthropic_api_key, "openai": self.openai_api_key}.get(
+            self.llm_provider
+        )
+        return bool(key and key.get_secret_value())
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

@@ -1,0 +1,28 @@
+# Design-to-Code Agent
+
+A screenshot → React/Tailwind code agent. Python (FastAPI + LangGraph) backend, React (Vite) frontend, Node render service.
+
+## Start of every session
+1. Read `PROGRESS.md` (current phase, checklist, next step, blockers).
+2. Read the relevant phase in `PLAN.md` (milestones are in §17).
+3. At the end of a session or phase: update `PROGRESS.md` (checklist, session log, next up) and commit.
+
+## Layout
+- `backend/`: FastAPI app (`app/`), tests in `tests/`. Python 3.12, managed with `uv`.
+- `frontend/`: React 19 + Vite + TypeScript + Tailwind.
+- `renderer/`: Node + Fastify + TypeScript (esbuild bundling + Playwright screenshots from Phase 1 on).
+
+## Commands
+- Backend: `cd backend && uv run uvicorn app.main:app --reload --port 8000` · tests `uv run pytest` · lint `uv run ruff check .`
+- Renderer: `cd renderer && npm run dev` (port 4001) · tests `npm test` · types `npm run typecheck`
+- Frontend: `cd frontend && npm run dev` (port 5173, proxies `/api` to 8000) · tests `npm test` · lint `npm run lint` · build `npm run build`
+- Everything: `make dev-*`, `make test` (see `Makefile`)
+
+## Rules
+- LLM calls go through `backend/app/llm/` (provider interface). Agent nodes never import a vendor SDK directly.
+- Default model `claude-opus-5-5`; development uses `claude-haiku-5-5` via `LLM_MODEL` in `.env`.
+  - Opus 5.5: omit `thinking` (always on); set `output_config.effort` explicitly (default is `medium`).
+  - No forced `tool_choice` (`any`/`tool`); use structured outputs instead.
+  - No assistant prefill.
+- Never log, store or trace visitor API keys (BYOK).
+- Generated code only runs in the render service or a sandboxed iframe (no `allow-same-origin`).
