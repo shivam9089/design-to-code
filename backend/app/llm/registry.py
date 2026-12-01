@@ -1,5 +1,4 @@
 from app.core.config import Settings
-from app.llm.anthropic_provider import AnthropicProvider
 from app.llm.base import LLMProvider
 
 
@@ -7,11 +6,24 @@ def get_provider(
     settings: Settings, *, api_key: str | None = None, model: str | None = None
 ) -> LLMProvider:
     """Resolves the configured provider. `api_key` overrides the server key (BYOK, Phase 8)."""
+    model = model or settings.resolved_llm_model
+
     if settings.llm_provider == "anthropic":
-        key = api_key or (
-            settings.anthropic_api_key.get_secret_value() if settings.anthropic_api_key else None
-        )
-        return AnthropicProvider(model or settings.llm_model, api_key=key)
+        from app.llm.anthropic_provider import AnthropicProvider
+
+        key = api_key or _secret(settings.anthropic_api_key)
+        return AnthropicProvider(model, api_key=key)
+
+    if settings.llm_provider == "gemini":
+        from app.llm.gemini_provider import GeminiProvider
+
+        key = api_key or _secret(settings.gemini_api_key)
+        return GeminiProvider(model, api_key=key, tier=settings.gemini_tier)
+
     raise NotImplementedError(
         f"LLM provider '{settings.llm_provider}' is not implemented yet (planned for Phase 9)."
     )
+
+
+def _secret(value) -> str | None:  # noqa: ANN001 - SecretStr | None
+    return value.get_secret_value() if value else None

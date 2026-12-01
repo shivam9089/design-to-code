@@ -26,6 +26,11 @@ PRICES: dict[str, ModelPrice] = {
     "claude-opus-5": ModelPrice(input=5.00, output=25.00, cache_read=0.50, cache_write=6.25),
     "claude-opus-4-8": ModelPrice(input=5.00, output=25.00, cache_read=0.50, cache_write=6.25),
     "claude-sonnet-5": ModelPrice(input=2.00, output=10.00, cache_read=0.20, cache_write=2.50),
+    # Gemini PAID tier (the free tier costs $0; see GeminiProvider). 3.8 Flash uses the prices
+    # that start on 2027-01-01 (until then they are half), so budget caps stay conservative.
+    # Gemini caching is implicit (no write premium), so cache_write equals input.
+    "gemini-3.8-flash": ModelPrice(input=1.50, output=7.50, cache_read=0.15, cache_write=1.50),
+    "gemini-3.5-flash-lite": ModelPrice(input=0.30, output=2.50, cache_read=0.03, cache_write=0.30),
 }
 
 

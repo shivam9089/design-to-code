@@ -53,7 +53,8 @@
 - [x] API: `POST /api/runs`, `GET /api/runs/{id}`, `GET /api/runs/{id}/events`, `GET /api/runs/{id}/assets/{name}` (27 backend tests)
 - [x] Frontend: upload panel, live agent steps (time, cost, tokens, cache), Preview (sandboxed iframe, scaled), Original, streaming Code, Analysis tabs (7 tests)
 - [x] End-to-end check in Chrome with real backend + renderer + frontend and a scripted LLM
-- [ ] Live run with Claude (Haiku 5.5 for development) once `.env` has a key
+- [x] Gemini adapter (`backend/app/llm/gemini_provider.py`) + provider default models + `GEMINI_TIER` (9 tests; request validated against the SDK's own request model)
+- [ ] Live run with a real model: Gemini free tier first (needs `GEMINI_API_KEY` in `.env`), Claude later
 
 ## Decisions log
 
@@ -70,6 +71,8 @@
 | 2026-12-02 | Phase 1 pipeline is plain async Python; LangGraph replaces it in Phase 3 when the loop arrives |
 | 2026-12-02 | Every Claude request uses the beta endpoint with `fallbacks="default"` (server-side refusal fallback); models without fallback support run the request alone |
 | 2026-12-02 | Generated HTML is served as `text/plain` and previewed only in an iframe without `allow-same-origin` |
+| 2026-12-02 | No Anthropic key yet, and Claude Pro can't be used as an API key. Added a **Gemini adapter** for free development (`LLM_PROVIDER=gemini`, default `gemini-3.8-flash`, free tier). Claude stays the target for benchmarks and demo recordings. |
+| 2026-12-02 | Gemini adapter uses the SDK's Interactions API (`client.aio.interactions.create`, google-genai 3.6.1), the API Google's docs now use. Free-tier calls are costed at $0; Google may use free-tier content, so only sample designs go there. |
 
 ## Session log
 
@@ -84,7 +87,9 @@
 - Verified in Chrome with a scripted LLM: upload → live steps → scaled preview. Fixed a preview-scaling bug found there.
 - No API key is configured yet, so a real Claude call has not run.
 
+- Added the Gemini adapter so development can run on the free tier (46 → 55 tests).
+
 ## Next up
-1. Create `.env` from `.env.example` with `ANTHROPIC_API_KEY` (keep `LLM_MODEL=claude-haiku-5-5`), then run `data/samples/pricing.png` through the app and tick the last Phase 1 box. Check `usage.cache_read_input_tokens` > 0 on the generate call.
+1. Get a free Gemini key at https://aistudio.google.com/api-keys, create `.env` from `.env.example` (`LLM_PROVIDER=gemini` is already the default) and paste it after `GEMINI_API_KEY=`. Then run `data/samples/pricing.png` through the app and tick the last Phase 1 box. A first real run may reveal differences from the SDK fakes in `tests/test_gemini.py`; fix those first.
 2. Install Docker Desktop or OrbStack; run `docker compose up --build`.
 3. Phase 2: renderer `POST /diff` (pixelmatch + SSIM + worst regions, using sharp), backend scoring after render, Overlay and Diff tabs in the UI.

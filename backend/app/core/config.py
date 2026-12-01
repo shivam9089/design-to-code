@@ -14,9 +14,12 @@ class Settings(BaseSettings):
     )
 
     # LLM
-    llm_provider: Literal["anthropic", "openai", "ollama"] = "anthropic"
-    llm_model: str = "claude-opus-5-5"
+    llm_provider: Literal["anthropic", "gemini", "openai", "ollama"] = "anthropic"
+    llm_model: str | None = None  # None → the provider's default (DEFAULT_MODELS)
     anthropic_api_key: SecretStr | None = None
+    gemini_api_key: SecretStr | None = None
+    # "free": Gemini free tier (no cost; Google may use content to improve its products).
+    gemini_tier: Literal["free", "paid"] = "free"
     openai_api_key: SecretStr | None = None
 
     # App mode
@@ -39,11 +42,23 @@ class Settings(BaseSettings):
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
 
     @property
+    def resolved_llm_model(self) -> str:
+        return self.llm_model or DEFAULT_MODELS.get(self.llm_provider, "")
+
+    @property
     def server_key_configured(self) -> bool:
-        key = {"anthropic": self.anthropic_api_key, "openai": self.openai_api_key}.get(
-            self.llm_provider
-        )
+        key = {
+            "anthropic": self.anthropic_api_key,
+            "gemini": self.gemini_api_key,
+            "openai": self.openai_api_key,
+        }.get(self.llm_provider)
         return bool(key and key.get_secret_value())
+
+
+DEFAULT_MODELS = {
+    "anthropic": "claude-opus-5-5",
+    "gemini": "gemini-3.8-flash",  # most capable Flash model on the Gemini free tier
+}
 
 
 @lru_cache

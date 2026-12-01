@@ -27,7 +27,8 @@ A screenshot → React/Tailwind code agent. Python (FastAPI + LangGraph) backend
 
 ## Rules
 - LLM calls go through `backend/app/llm/` (provider interface). Agent nodes never import a vendor SDK directly.
-- Default model `claude-opus-5-5`; development uses `claude-haiku-5-5` via `LLM_MODEL` in `.env`.
+- Providers: `anthropic` (default model `claude-opus-5-5`) and `gemini` (default `gemini-3.8-flash`, free tier, used for development). Set `LLM_PROVIDER` / `LLM_MODEL` in `.env`.
+- Gemini free tier: Google may use the content, so only sample or public designs go there.
   - Opus 5.5: omit `thinking` (always on); set `output_config.effort` explicitly (default is `medium`).
   - No forced `tool_choice` (`any`/`tool`); use structured outputs instead.
   - No assistant prefill.

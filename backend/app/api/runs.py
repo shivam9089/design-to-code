@@ -55,7 +55,10 @@ async def create_run(
     if not settings.server_key_configured:
         raise HTTPException(
             status_code=400,
-            detail="No LLM API key is configured. Set ANTHROPIC_API_KEY in .env.",
+            detail=(
+                f"No API key is configured for the '{settings.llm_provider}' provider. "
+                f"Set {settings.llm_provider.upper()}_API_KEY in .env."
+            ),
         )
 
     data = await image.read(MAX_UPLOAD_BYTES + 1)

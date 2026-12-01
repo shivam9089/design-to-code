@@ -72,7 +72,7 @@ async def health(settings: Annotated[Settings, Depends(get_settings)]) -> Health
         checks=checks,
         config=ConfigSummary(
             llm_provider=settings.llm_provider,
-            llm_model=settings.llm_model,
+            llm_model=settings.resolved_llm_model,
             app_mode=settings.app_mode,
             byok_enabled=settings.byok_enabled,
             server_key_configured=settings.server_key_configured,

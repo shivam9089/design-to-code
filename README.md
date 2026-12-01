@@ -45,6 +45,13 @@ make test
 make lint
 ```
 
-## Cost
+## LLM providers and cost
 
-Development uses Claude Haiku 5.5 (~$0.02–0.05 per run). The public demo uses replay mode (recorded runs, $0) or the visitor's own API key. See `PLAN.md` §16.
+| Provider | Use | Cost |
+|---|---|---|
+| Google Gemini (`LLM_PROVIDER=gemini`, default model `gemini-3.8-flash`) | Development | Free tier: $0, rate-limited |
+| Claude (`LLM_PROVIDER=anthropic`, default `claude-opus-5-5`) | Benchmarks, demo recordings | Prepaid API credits |
+
+> **Privacy note:** on the Gemini free tier, Google may use prompts and images to improve its products. Use sample or public designs there, not private or client work.
+
+The public demo uses replay mode (recorded runs, $0) or the visitor's own API key. See `PLAN.md` §16.

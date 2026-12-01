@@ -257,6 +257,7 @@ Agent nodes never import a vendor SDK. They call a small interface, and each ada
 backend/app/llm/
 ├── base.py                 # LLMProvider protocol + shared types (Usage, LLMImage)
 ├── anthropic_provider.py   # default: Claude Opus/Sonnet/Haiku 5.5
+├── gemini_provider.py      # Google Gemini (free tier for development), Interactions API
 ├── openai_provider.py      # added after Phase 3
 ├── ollama_provider.py      # optional, free/local (lower quality)
 ├── pricing.py              # per-model prices → cost per call
@@ -472,7 +473,7 @@ These are estimates. Phase 1 logs real token usage per call, and this table gets
 
 | Environment | Model | Why |
 |---|---|---|
-| Development / debugging | `claude-haiku-5-5` | ~30× cheaper; fine for wiring and debugging |
+| Development / debugging | `gemini-3.8-flash` on the Gemini **free tier** ($0, rate-limited; Google may use the content, so sample designs only), or `claude-haiku-5-5` | Free while building; Haiku is ~30× cheaper than Opus |
 | Benchmark runs | `claude-opus-5-5` (+ Sonnet 5.5 as an ablation), via the **Batch API** (50% off) where calls are independent | Real quality numbers |
 | Recording demos | `claude-opus-5-5` | Best-looking results |
 | Visitor live runs | Visitor's own key and choice of model (BYOK, §7.5) | $0 to the owner |
