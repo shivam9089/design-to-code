@@ -91,7 +91,7 @@ The user watches every step live, can scrub through iterations, overlay the orig
 | Embeddings (image) | OpenCLIP (ViT-B/32) for screenshot-to-screenshot similarity |
 | Reranker | Voyage rerank or `bge-reranker-base` (local) |
 | Vector DB | Postgres 16 + pgvector (one DB for vectors and app data) + `tsvector` for BM25-style keyword search |
-| Render service | Node 22, Fastify, esbuild, `@tailwindcss/browser`, Playwright (Chromium), sharp, pixelmatch, ssim.js |
+| Render service | Node 22, Fastify, esbuild, `@tailwindcss/browser`, Playwright (Chromium), sharp, pixelmatch, SSIM (own implementation, per-pixel map) |
 | Observability | Langfuse (self-hosted via Docker) |
 | Infra | Docker Compose (frontend, backend, renderer, postgres, langfuse), GitHub Actions CI |
 | Testing | pytest, Vitest + React Testing Library, Playwright (E2E) |

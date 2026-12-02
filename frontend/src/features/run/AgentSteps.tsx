@@ -2,7 +2,7 @@ import type { StepId } from '../../api/runs.ts'
 import { useRunStore } from './runStore.ts'
 import type { StepStatus } from './runState.ts'
 
-const ORDER: StepId[] = ['analyze', 'generate', 'render']
+const ORDER: StepId[] = ['analyze', 'generate', 'render', 'evaluate']
 
 const formatCost = (usd: number) => (usd < 0.01 ? `$${usd.toFixed(4)}` : `$${usd.toFixed(3)}`)
 const formatMs = (ms: number) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`)
@@ -22,7 +22,7 @@ function StatusIcon({ status }: { status: StepStatus }) {
 }
 
 export function AgentSteps() {
-  const { steps, status, model, totalCostUsd, durationMs, error, calls } = useRunStore()
+  const { steps, status, model, totalCostUsd, durationMs, error, calls, score } = useRunStore()
   if (status === 'idle') return null
 
   const tokens = calls.reduce(
@@ -71,6 +71,14 @@ export function AgentSteps() {
       )}
 
       <dl className="mt-4 grid grid-cols-2 gap-y-1 border-t border-slate-100 pt-3 text-xs">
+        {score && (
+          <>
+            <dt className="text-slate-500">Similarity score</dt>
+            <dd className="text-right font-semibold text-indigo-700">
+              {Math.round(score.score * 100)}%
+            </dd>
+          </>
+        )}
         <dt className="text-slate-500">Cost</dt>
         <dd className="text-right font-medium">{formatCost(totalCostUsd)}</dd>
         <dt className="text-slate-500">Tokens in / out</dt>

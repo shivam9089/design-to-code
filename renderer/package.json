@@ -13,15 +13,18 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "snapshot": "tsx scripts/snapshot.ts"
+    "snapshot": "tsx scripts/snapshot.ts",
+    "diff": "tsx scripts/diff.ts"
   },
   "dependencies": {
     "@tailwindcss/browser": "^4.3.5",
     "esbuild": "^0.28.2",
     "fastify": "^5.12.8",
+    "pixelmatch": "^8.0.0",
     "playwright": "^1.65.1",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",

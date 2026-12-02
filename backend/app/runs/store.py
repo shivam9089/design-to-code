@@ -15,6 +15,7 @@ PUBLIC_ASSETS = {
     "original.png": "image/png",
     "reference.png": "image/png",
     "render.png": "image/png",
+    "diff.png": "image/png",  # heatmap: differing pixels over the faded original
     # Served as text, never as HTML: generated markup must not run on the app's origin.
     "render.html": "text/plain; charset=utf-8",
 }
@@ -57,6 +58,10 @@ class RunStore:
     # --- files ------------------------------------------------------------
     def save_bytes(self, run_id: str, name: str, data: bytes) -> None:
         (self.run_dir(run_id) / name).write_bytes(data)
+
+    def load_bytes(self, run_id: str, name: str) -> bytes | None:
+        path = self.run_dir(run_id) / name
+        return path.read_bytes() if path.exists() else None
 
     def save_json(self, run_id: str, name: str, data: Any) -> None:
         self._write_text(run_id, name, json.dumps(data, indent=2))

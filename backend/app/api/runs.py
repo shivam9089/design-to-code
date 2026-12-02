@@ -28,6 +28,7 @@ class RunSnapshot(BaseModel):
     run: RunRecord
     analysis: dict | None
     files: dict[str, str] | None
+    score: dict | None = None
     assets: list[str]
     events: int
 
@@ -117,6 +118,7 @@ async def get_run(run_id: str, store: Annotated[RunStore, Depends(get_store)]) -
         run=record,
         analysis=store.load_json(run_id, "analysis.json"),
         files=store.load_json(run_id, "files.json"),
+        score=store.load_json(run_id, "score.json"),
         assets=[name for name in PUBLIC_ASSETS if store.asset_path(run_id, name)],
         events=len(store.load_events(run_id)),
     )

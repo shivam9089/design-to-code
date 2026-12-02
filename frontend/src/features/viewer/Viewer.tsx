@@ -1,26 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { assetUrl, fetchRenderHtml, type Viewport } from '../../api/runs.ts'
 import { useRunStore } from '../run/runStore.ts'
+import { DiffView, OverlayView } from './Compare.tsx'
+import { useFitScale } from './useFitScale.ts'
 
-type Tab = 'preview' | 'original' | 'code' | 'analysis'
-
-/** Scales fixed-size content (the viewport) down to fit the available width. */
-function useFitScale(viewport: Viewport | null) {
-  // A callback ref (stored in state) re-runs the effect when the element mounts later,
-  // e.g. after the "waiting for render" placeholder is replaced by the preview.
-  const [el, ref] = useState<HTMLDivElement | null>(null)
-  const [scale, setScale] = useState(1)
-  useEffect(() => {
-    if (!el || !viewport) return
-    const observer = new ResizeObserver(([entry]) =>
-      setScale(Math.min(1, entry.contentRect.width / viewport.width)),
-    )
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [el, viewport])
-  return { ref, scale }
-}
+type Tab = 'preview' | 'overlay' | 'diff' | 'original' | 'code' | 'analysis'
 
 function Preview({ runId, viewport }: { runId: string; viewport: Viewport }) {
   const render = useRunStore((s) => s.render)
@@ -92,7 +77,7 @@ function ErrorList({ title, items }: { title: string; items: string[] }) {
 }
 
 export function Viewer() {
-  const { runId, viewport, files, streamingCode, analysis, status, render } = useRunStore()
+  const { runId, viewport, files, streamingCode, analysis, status, render, score } = useRunStore()
 
   // Follow the run automatically (code tab while code streams, preview once rendered),
   // but keep the user's own tab choice until the run reaches its next phase.
@@ -109,6 +94,8 @@ export function Viewer() {
   const code = files['App.tsx'] ?? streamingCode
   const tabs: { id: Tab; label: string }[] = [
     { id: 'preview', label: 'Preview' },
+    { id: 'overlay', label: 'Overlay' },
+    { id: 'diff', label: score ? `Diff · ${Math.round(score.score * 100)}%` : 'Diff' },
     { id: 'original', label: 'Original' },
     { id: 'code', label: 'Code' },
     { id: 'analysis', label: 'Analysis' },
@@ -135,6 +122,18 @@ export function Viewer() {
       </div>
 
       {tab === 'preview' && <Preview runId={runId} viewport={viewport} />}
+      {tab === 'overlay' &&
+        (render?.hasScreenshot ? (
+          <OverlayView runId={runId} viewport={viewport} version={render.seq} />
+        ) : (
+          <Empty>The overlay appears once the code is rendered.</Empty>
+        ))}
+      {tab === 'diff' &&
+        (score ? (
+          <DiffView runId={runId} viewport={viewport} score={score} />
+        ) : (
+          <Empty>The comparison appears after the render is scored.</Empty>
+        ))}
       {tab === 'original' && (
         <img
           src={assetUrl(runId, 'reference.png')}

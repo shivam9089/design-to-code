@@ -138,3 +138,45 @@ async def test_unknown_run_is_404(settings):
     ) as client:
         assert (await client.get("/api/runs/" + "0" * 32)).status_code == 404
         assert (await client.get("/api/runs/../../etc")).status_code == 404
+
+
+async def test_render_is_scored_against_the_reference(settings):
+    renderer = FakeRenderer()
+    app = build_app(settings, FakeProvider(), renderer)
+    run_id = (await start_run(app)).json()["run_id"]
+    await wait_for_tasks(app)
+
+    # The diff compares the reference image (original at viewport size) with the render.
+    reference, render = renderer.diff_requests[0]
+    assert reference == app.state.store.load_bytes(run_id, "reference.png")
+    assert render == app.state.store.load_bytes(run_id, "render.png")
+
+    scored = [e for e in app.state.bus.history(run_id) if e.type == "scored"]
+    assert len(scored) == 1
+    data = scored[0].data
+    # No critique yet: SSIM 2/3, pixel 1/3 → 0.75 * 2/3 + 0.9 / 3 = 0.8
+    assert data["score"] == pytest.approx(0.8, abs=1e-3)
+    assert data["regions"][0]["severity"] == "high"
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        snap = (await client.get(f"/api/runs/{run_id}")).json()
+        assert snap["run"]["score"] == pytest.approx(0.8, abs=1e-3)
+        assert snap["score"]["ssim"] == 0.75
+        assert "diff.png" in snap["assets"]
+        heatmap = await client.get(f"/api/runs/{run_id}/assets/diff.png")
+        assert heatmap.status_code == 200 and heatmap.headers["content-type"] == "image/png"
+
+
+async def test_diff_failure_keeps_the_render(settings):
+    app = build_app(settings, FakeProvider(), FakeRenderer(diff_error=True))
+    run_id = (await start_run(app)).json()["run_id"]
+    await wait_for_tasks(app)
+
+    record = app.state.store.load_record(run_id)
+    assert record.status == "completed_with_errors"
+    assert record.score is None
+    assert app.state.store.asset_path(run_id, "render.png") is not None
+    errors = [e.data for e in app.state.bus.history(run_id) if e.type == "error"]
+    assert errors[0]["step"] == "evaluate"

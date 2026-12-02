@@ -57,4 +57,31 @@ describe('reduceRun', () => {
     expect(state.status).toBe('failed')
     expect(state.totalCostUsd).toBe(0.001)
   })
+
+  it('keeps the latest score and marks the evaluate step', () => {
+    const scored: RunEvent = {
+      seq: 13,
+      ts,
+      type: 'scored',
+      data: {
+        score: 0.76,
+        pixel_score: 0.89,
+        ssim: 0.73,
+        critique_score: null,
+        weights: { ssim: 0.667, pixel: 0.333 },
+        regions: [{ x: 0, y: 0, width: 80, height: 80, pixel_mismatch: 0.3, ssim: 0.5, severity: 'high' }],
+        size_mismatch: null,
+      },
+    }
+    const state = apply([
+      ...events,
+      { seq: 11, ts, type: 'step_finished', data: { step: 'generate', duration_ms: 10, summary: '1 file' } },
+      { seq: 12, ts, type: 'step_started', data: { step: 'evaluate', label: 'Comparing' } },
+      scored,
+      { seq: 14, ts, type: 'step_finished', data: { step: 'evaluate', duration_ms: 120, summary: 'score 76%' } },
+    ])
+    expect(state.score).toMatchObject({ score: 0.76, seq: 13 })
+    expect(state.score?.regions).toHaveLength(1)
+    expect(state.steps.evaluate.status).toBe('done')
+  })
 })

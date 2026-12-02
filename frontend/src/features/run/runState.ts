@@ -1,4 +1,12 @@
-import type { BuildError, LLMCall, RunEvent, RunStatus, StepId, Viewport } from '../../api/runs.ts'
+import type {
+  BuildError,
+  LLMCall,
+  RunEvent,
+  RunStatus,
+  ScoreData,
+  StepId,
+  Viewport,
+} from '../../api/runs.ts'
 
 export type StepStatus = 'pending' | 'running' | 'done' | 'failed'
 
@@ -27,6 +35,7 @@ export type RunState = {
     consoleErrors: string[]
     seq: number
   } | null
+  score: (ScoreData & { seq: number }) | null
   error: { step: StepId; kind: string; message: string } | null
   calls: LLMCall[]
   totalCostUsd: number
@@ -38,6 +47,7 @@ const STEP_LABELS: Record<StepId, string> = {
   analyze: 'Analyze the screenshot',
   generate: 'Generate React + Tailwind',
   render: 'Render in the sandbox',
+  evaluate: 'Compare with the original',
 }
 
 const initialSteps = (): Record<StepId, StepState> =>
@@ -58,6 +68,7 @@ export const initialRunState = (runId: string | null = null): RunState => ({
   files: {},
   analysis: null,
   render: null,
+  score: null,
   error: null,
   calls: [],
   totalCostUsd: 0,
@@ -111,6 +122,8 @@ export function reduceRun(state: RunState, event: RunEvent): RunState {
           seq: event.seq,
         },
       }
+    case 'scored':
+      return { ...s, score: { ...event.data, seq: event.seq } }
     case 'error':
       return updateStep({ ...s, error: event.data }, event.data.step, { status: 'failed' })
     case 'run_finished':

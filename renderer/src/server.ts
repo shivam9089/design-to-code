@@ -1,10 +1,11 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import { type BuildError, bundle } from "./bundle.js";
+import { type DiffResult, diffImages } from "./diff.js";
 import { buildHtml } from "./html.js";
 import type { GeneratedFiles } from "./policy.js";
 import { closeBrowser, screenshot, type Viewport } from "./screenshot.js";
 
-export const VERSION = "0.2.0";
+export const VERSION = "0.3.0";
 
 type RenderBody = { files: GeneratedFiles; viewport: Viewport };
 
@@ -16,6 +17,20 @@ export type RenderResponse = {
   console_errors: string[];
   timings: { bundle_ms: number; render_ms: number | null };
 };
+
+type DiffBody = { original_png_b64: string; render_png_b64: string };
+
+const diffSchema = {
+  body: {
+    type: "object",
+    required: ["original_png_b64", "render_png_b64"],
+    additionalProperties: false,
+    properties: {
+      original_png_b64: { type: "string", minLength: 1 },
+      render_png_b64: { type: "string", minLength: 1 },
+    },
+  },
+} as const;
 
 const renderSchema = {
   body: {
@@ -42,7 +57,8 @@ const renderSchema = {
  * - GET  /health
  * - POST /render: bundle generated TSX → HTML (Tailwind inlined) → offline Chromium screenshot.
  *   Build and runtime errors come back as data (HTTP 200), so the agent can repair them.
- * Phase 2 adds POST /diff.
+ * - POST /diff: compare the original screenshot with a render (pixel score, SSIM, heatmap,
+ *   worst regions).
  */
 export function buildServer(opts: { logger?: boolean } = {}): FastifyInstance {
   const app = Fastify({ logger: opts.logger ?? false, bodyLimit: 20 * 1024 * 1024 });
@@ -51,7 +67,7 @@ export function buildServer(opts: { logger?: boolean } = {}): FastifyInstance {
     status: "ok" as const,
     service: "renderer",
     version: VERSION,
-    capabilities: ["render"],
+    capabilities: ["render", "diff"],
   }));
 
   app.post<{ Body: RenderBody }>("/render", { schema: renderSchema }, async (req) => {
@@ -80,6 +96,17 @@ export function buildServer(opts: { logger?: boolean } = {}): FastifyInstance {
       console_errors: shot.consoleErrors,
       timings: { bundle_ms: bundleMs, render_ms: shot.renderMs },
     } satisfies RenderResponse;
+  });
+
+  app.post<{ Body: DiffBody }>("/diff", { schema: diffSchema }, async (req, reply) => {
+    const original = Buffer.from(req.body.original_png_b64, "base64");
+    const render = Buffer.from(req.body.render_png_b64, "base64");
+    try {
+      return (await diffImages(original, render)) satisfies DiffResult;
+    } catch (err) {
+      req.log.warn({ err }, "diff failed");
+      return reply.code(422).send({ error: "Could not decode one of the images." });
+    }
   });
 
   app.addHook("onClose", async () => {

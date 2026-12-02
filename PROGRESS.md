@@ -5,7 +5,7 @@
 
 ## Current status
 
-- **Current phase:** Phase 1 ✅ done, verified live on Gemini (free tier). Phase 2 is next.
+- **Current phase:** Phase 2 ✅ done (diff and scoring). Phase 3 (LangGraph agent loop) is next.
 - **Next step:** see "Next up" below
 - **Blockers:**
   - Docker is not installed (needed for Postgres from Phase 3, and to verify `docker compose up`). Install Docker Desktop or OrbStack.
@@ -17,7 +17,7 @@
 |---|---|
 | 0. Setup | ✅ done (Docker build unverified) |
 | 1. One-shot generation (+ LLM provider interface) | ✅ done (live on Gemini; Claude adapter not yet run live) |
-| 2. Diff and scoring | ⬜ |
+| 2. Diff and scoring | ✅ done |
 | 3. Agent loop (LangGraph) | ⬜ |
 | 4. RAG (component docs) | ⬜ |
 | 5. Design systems + past generations | ⬜ |
@@ -60,6 +60,15 @@
 
 **First live result vs original:** layout, all text, colors, icons and the featured card match. Differences: cards wider/taller (the original uses a ~1040 px container), page background white instead of slate-50, nav "Pricing" bold. These are what the Phase 2 diff and the Phase 3 loop should catch.
 
+### Phase 2 tasks
+
+- [x] Renderer `POST /diff` (`renderer/src/diff.ts`): sharp decode + flatten, render fitted to the original (scale width, crop/pad height, reported as `size_mismatch`), pixelmatch pixel score + heatmap (red = render darker, blue = render lighter, yellow = anti-aliasing), Gaussian SSIM on downscaled grayscale, worst regions from a 16-column grid (seeded at the worst cell, max 3×3 cells per region, top 8). `npm run diff -- a.png b.png [heatmap.png]`. 18 renderer tests.
+- [x] Backend: `RendererClient.diff`, `app/agent/scoring.py` (combined score; without the critique, SSIM 2/3 + pixel 1/3), new `evaluate` step after render, `scored` event, `score.json` + `diff.png` per run, `RunRecord.score`, snapshot includes `score`. A diff failure keeps the render (`completed_with_errors`). 47 backend tests.
+- [x] Frontend: **Overlay** tab (swipe or fade between original and render), **Diff** tab (score cards, heatmap with numbered region boxes, region table with hover highlight), score in the steps panel and the tab label. 11 frontend tests.
+- [x] End-to-end check in Chrome (real renderer + backend replaying the Gemini run's code): Diff tab shows 78% (SSIM 0.73, pixels 89%); regions point at the card bottoms/buttons and the headline.
+
+**Live Gemini result scored:** 78% combined. Region boxes can overlap where a group isn't rectangular; fine for now, revisit if the critique step gets confused.
+
 ## Decisions log
 
 | Date | Decision |
@@ -76,6 +85,7 @@
 | 2026-12-02 | Every Claude request uses the beta endpoint with `fallbacks="default"` (server-side refusal fallback); models without fallback support run the request alone |
 | 2026-12-02 | Generated HTML is served as `text/plain` and previewed only in an iframe without `allow-same-origin` |
 | 2026-12-02 | No Anthropic key yet, and Claude Pro can't be used as an API key. Added a **Gemini adapter** for free development (`LLM_PROVIDER=gemini`, default `gemini-3.8-flash`, free tier). Claude stays the target for benchmarks and demo recordings. |
+| 2026-12-02 | Phase 2: SSIM is implemented in `renderer/src/diff.ts` (Gaussian window, per-pixel map) instead of `ssim.js`, because the per-pixel map is needed for per-region scores. |
 | 2026-12-02 | Gemini adapter uses the SDK's Interactions API (`client.aio.interactions.create`, google-genai 3.6.1), the API Google's docs now use. Free-tier calls are costed at $0; Google may use free-tier content, so only sample designs go there. |
 
 ## Session log
@@ -95,5 +105,7 @@
 
 - `.env` created by the user with a Gemini key (free tier). First live run succeeded after adding fallback handling for 503 "high demand" errors.
 
+- Phase 2 built: `/diff`, scoring, evaluate step, Overlay and Diff tabs (76 tests total: 47 backend, 18 renderer, 11 frontend).
+
 ## Next up
-1. Phase 2: renderer `POST /diff` (pixelmatch + SSIM + worst regions, using sharp), backend scoring after render, Overlay and Diff tabs in the UI.
+1. Phase 3: LangGraph agent loop (evaluate → LLM visual critique with region boxes → patch → re-render, stop on score target / max iterations / budget), iteration timeline in the UI. Postgres checkpointer needs Docker (blocker); fall back to the SQLite or in-memory checkpointer until Docker is installed.

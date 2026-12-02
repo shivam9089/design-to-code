@@ -20,6 +20,7 @@ EventType = Literal[
     "code_delta",  # {text}
     "file_updated",  # {path, content}
     "render_done",  # {ok, build_errors, console_errors, timings}
+    "scored",  # {score, pixel_score, ssim, regions, size_mismatch, weights}
     "error",  # {step, kind, message}
     "run_finished",  # {status, total_cost_usd, duration_ms}
 ]
@@ -47,4 +48,5 @@ class RunRecord(BaseModel):
     created_at: datetime = Field(default_factory=now)
     finished_at: datetime | None = None
     total_cost_usd: float = 0.0
+    score: float | None = None  # combined similarity of the final render, 0..1
     error: str | None = None

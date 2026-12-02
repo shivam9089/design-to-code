@@ -1,4 +1,4 @@
-"""Phase 1 pipeline: analyze → generate → render (a single pass, no loop yet).
+"""Single-pass pipeline: analyze → generate → render → evaluate (no loop yet).
 
 Phase 3 turns these steps into LangGraph nodes and adds evaluate → critique → patch.
 Every step reports progress through the event bus, which the UI streams over SSE.
@@ -12,9 +12,10 @@ from dataclasses import dataclass, field
 from app.agent import prompts
 from app.agent.code import CodeExtractionError, extract_code
 from app.agent.schemas import LayoutAnalysis
+from app.agent.scoring import Score, combined_score
 from app.images import Viewport
 from app.llm.base import Effort, LLMCall, LLMError, LLMImage, LLMProvider
-from app.renderer_client import RendererClient, RendererError
+from app.renderer_client import RendererClient, RendererError, RenderResult
 from app.runs.events import EventBus
 from app.runs.models import RunStatus, now
 from app.runs.store import RunStore
@@ -121,7 +122,7 @@ async def _generate(ctx: RunContext, image: LLMImage, analysis: LayoutAnalysis) 
     return files
 
 
-async def _render(ctx: RunContext, files: dict[str, str]) -> bool:
+async def _render(ctx: RunContext, files: dict[str, str]) -> RenderResult:
     result = await ctx.renderer.render(files, ctx.viewport)
     if result.screenshot_png_b64:
         ctx.store.save_bytes(ctx.run_id, "render.png", base64.b64decode(result.screenshot_png_b64))
@@ -137,13 +138,33 @@ async def _render(ctx: RunContext, files: dict[str, str]) -> bool:
             "timings": result.timings,
         },
     )
-    return result.ok
+    return result
+
+
+async def _evaluate(ctx: RunContext, render_png: bytes) -> Score:
+    """Diffs the render against the reference image (the original at viewport size)."""
+    reference = ctx.store.load_bytes(ctx.run_id, "reference.png")
+    if reference is None:
+        raise RendererError("The reference image for this run is missing.")
+    diff = await ctx.renderer.diff(reference, render_png)
+    ctx.store.save_bytes(ctx.run_id, "diff.png", base64.b64decode(diff.heatmap_png_b64))
+    score = combined_score(ssim=diff.ssim, pixel_score=diff.pixel_score)
+    details = {
+        **score.model_dump(),
+        "regions": [r.model_dump() for r in diff.regions],
+        "size_mismatch": diff.size_mismatch,
+        "timings": diff.timings,
+    }
+    ctx.store.save_json(ctx.run_id, "score.json", details)
+    ctx.emit("scored", details)
+    return score
 
 
 async def run_pipeline(ctx: RunContext) -> RunStatus:
     started = time.perf_counter()
     image = LLMImage(media_type="image/png", data=ctx.llm_image)
     status: RunStatus = "failed"
+    final_score: float | None = None
     error_message: str | None = None
     step = "analyze"
 
@@ -176,13 +197,29 @@ async def run_pipeline(ctx: RunContext) -> RunStatus:
             _generate(ctx, image, analysis),
             lambda f: f"{sum(c.count(chr(10)) for c in f.values())} lines in {len(f)} file(s)",
         )
-        ok = await timed(
+        rendered = await timed(
             "render",
             "Rendering in the sandbox",
             _render(ctx, files),
-            lambda ok: "rendered" if ok else "rendered with errors",
+            lambda r: "rendered" if r.ok else "rendered with errors",
         )
-        status = "succeeded" if ok else "completed_with_errors"
+        status = "succeeded" if rendered.ok else "completed_with_errors"
+        if rendered.screenshot_png_b64:
+            try:
+                score = await timed(
+                    "evaluate",
+                    "Comparing with the original",
+                    _evaluate(ctx, base64.b64decode(rendered.screenshot_png_b64)),
+                    lambda s: (
+                        f"score {s.score:.0%} · SSIM {s.ssim:.2f} · pixels {s.pixel_score:.0%}"
+                    ),
+                )
+                final_score = score.score
+            except RendererError as e:
+                # The code was generated and rendered; only the comparison failed.
+                status = "completed_with_errors"
+                error_message = str(e)
+                ctx.emit("error", {"step": step, "kind": "RendererError", "message": str(e)})
     except LLMError as e:
         if e.call is not None:
             ctx.calls.append(e.call)
@@ -202,6 +239,7 @@ async def run_pipeline(ctx: RunContext) -> RunStatus:
     record.status = status
     record.finished_at = now()
     record.total_cost_usd = round(ctx.total_cost_usd, 6)
+    record.score = final_score
     record.error = error_message
     ctx.store.save_record(record)
 
@@ -210,6 +248,7 @@ async def run_pipeline(ctx: RunContext) -> RunStatus:
         {
             "status": status,
             "total_cost_usd": record.total_cost_usd,
+            "score": final_score,
             "duration_ms": int((time.perf_counter() - started) * 1000),
         },
     )

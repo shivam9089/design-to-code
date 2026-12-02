@@ -9,7 +9,7 @@ from PIL import Image
 from app.agent.schemas import BBox, ColorToken, LayoutAnalysis, Section, TypographyToken
 from app.images import Viewport
 from app.llm.base import Effort, LLMCall, LLMImage, OnText, T, Usage
-from app.renderer_client import RenderResult
+from app.renderer_client import DiffRegion, DiffResult, RendererError, RenderResult
 
 GENERATED_ANSWER = """```tsx
 export default function App() {
@@ -105,9 +105,30 @@ class FakeProvider:
 
 
 class FakeRenderer:
-    def __init__(self, ok: bool = True):
+    def __init__(self, ok: bool = True, diff_error: bool = False):
         self.ok = ok
+        self.diff_error = diff_error
         self.requests: list[tuple[dict[str, str], Viewport]] = []
+        self.diff_requests: list[tuple[bytes, bytes]] = []
+
+    async def diff(self, original_png: bytes, render_png: bytes) -> DiffResult:
+        self.diff_requests.append((original_png, render_png))
+        if self.diff_error:
+            raise RendererError("Render service returned HTTP 500 for /diff.")
+        return DiffResult(
+            width=400,
+            height=300,
+            pixel_score=0.9,
+            ssim=0.75,
+            diff_pixels=12000,
+            heatmap_png_b64=base64.b64encode(png_bytes(400, 300, "red")).decode(),
+            regions=[
+                DiffRegion(
+                    x=0, y=0, width=80, height=80, pixel_mismatch=0.3, ssim=0.5, severity="high"
+                )
+            ],
+            timings={"diff_ms": 3},
+        )
 
     async def render(self, files: dict[str, str], viewport: Viewport) -> RenderResult:
         self.requests.append((files, viewport))

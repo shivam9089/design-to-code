@@ -2,7 +2,7 @@
 // Phase 3 replaces these hand-written types with ones generated from the OpenAPI schema.
 
 export type Viewport = { width: number; height: number }
-export type StepId = 'analyze' | 'generate' | 'render'
+export type StepId = 'analyze' | 'generate' | 'render' | 'evaluate'
 export type RunStatus = 'running' | 'succeeded' | 'completed_with_errors' | 'failed'
 
 export type LLMCall = {
@@ -18,6 +18,26 @@ export type LLMCall = {
   cost_usd: number | null
   latency_ms: number
   stop_reason: string | null
+}
+
+export type DiffRegion = {
+  x: number
+  y: number
+  width: number
+  height: number
+  pixel_mismatch: number
+  ssim: number
+  severity: 'high' | 'medium' | 'low'
+}
+
+export type ScoreData = {
+  score: number
+  pixel_score: number
+  ssim: number
+  critique_score: number | null
+  weights: Record<string, number>
+  regions: DiffRegion[]
+  size_mismatch: { original: [number, number]; render: [number, number] } | null
 }
 
 export type BuildError = { message: string; file?: string | null; line?: number | null }
@@ -42,8 +62,12 @@ export type RunEvent =
         timings: Record<string, number | null>
       }
     >
+  | EventOf<'scored', ScoreData>
   | EventOf<'error', { step: StepId; kind: string; message: string }>
-  | EventOf<'run_finished', { status: RunStatus; total_cost_usd: number; duration_ms: number }>
+  | EventOf<
+      'run_finished',
+      { status: RunStatus; total_cost_usd: number; score?: number | null; duration_ms: number }
+    >
 
 export type CreateRunResponse = { run_id: string; viewport: Viewport }
 
@@ -61,7 +85,9 @@ export async function createRun(image: File, viewportWidth?: number): Promise<Cr
   return (await res.json()) as CreateRunResponse
 }
 
-export const assetUrl = (runId: string, name: string) => `/api/runs/${runId}/assets/${name}`
+/** `version` busts the browser cache when an asset is rewritten (e.g. a new render). */
+export const assetUrl = (runId: string, name: string, version?: number) =>
+  `/api/runs/${runId}/assets/${name}${version ? `?v=${version}` : ''}`
 export const eventsUrl = (runId: string) => `/api/runs/${runId}/events`
 
 export async function fetchRenderHtml(runId: string): Promise<string> {
