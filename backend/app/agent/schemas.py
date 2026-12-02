@@ -1,6 +1,8 @@
 """Structured output schemas. All fields are required and extra keys are forbidden, so the JSON
 schema sent to the model is strict (`additionalProperties: false`)."""
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict
 
 
@@ -49,3 +51,40 @@ class LayoutAnalysis(Strict):
     typography: list[TypographyToken]
     spacing_and_shape: str
     ambiguities: list[str]
+
+
+# --- Critique (evaluate step) -------------------------------------------------------------
+
+IssueCategory = Literal[
+    "layout", "spacing", "size", "color", "typography", "content", "missing", "extra", "other"
+]
+Severity = Literal["high", "medium", "low"]
+
+
+class CritiqueIssue(Strict):
+    title: str  # short and specific, e.g. "Pricing cards too wide"
+    category: IssueCategory
+    severity: Severity
+    region: BBox  # where it is in the original, as fractions of the screenshot
+    observed: str  # what the render shows
+    expected: str  # what the original shows
+    fix: str  # concrete code-level change, e.g. "max-w-[1040px] on the card grid"
+
+
+class Critique(Strict):
+    similarity: float  # 0–1: how close the render looks to the original overall
+    summary: str
+    issues: list[CritiqueIssue]  # most important first
+
+
+# --- Code edits (patch and repair steps) --------------------------------------------------
+
+
+class CodeEdit(Strict):
+    find: str  # exact snippet from the current file (unique, a few lines)
+    replace: str
+    reason: str
+
+
+class CodeEdits(Strict):
+    edits: list[CodeEdit]

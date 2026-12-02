@@ -1,10 +1,18 @@
 """File-based run storage: one folder per run under DATA_DIR/runs/<run_id>/.
 
-Phase 1 keeps runs on disk (no database needed). The same folder layout is what the
-Phase 8 recorder packages for replay. Postgres arrives with the LangGraph checkpointer (Phase 3).
+Layout:
+    run.json, events.jsonl, llm_calls.jsonl, analysis.json
+    original.png, reference.png, llm.png         (the upload)
+    iterations/<n>/files.json, render.png, render.html, diff.png, score.json
+    files.json, render.png, render.html, diff.png, score.json
+        (top level: the latest render while running, the best iteration once finished)
+
+Agent state for pause/resume lives in the LangGraph checkpointer, not here. The same folder
+is what the Phase 8 recorder packages for replay.
 """
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +27,23 @@ PUBLIC_ASSETS = {
     # Served as text, never as HTML: generated markup must not run on the app's origin.
     "render.html": "text/plain; charset=utf-8",
 }
+
+
+# Per-iteration copies of the render assets, e.g. "iterations/2/diff.png".
+_ITERATION_ASSET = re.compile(r"^iterations/(\d{1,2})/(render\.png|render\.html|diff\.png)$")
+
+
+def asset_media_type(name: str) -> str | None:
+    """Media type for a servable asset name, or None if the name is not servable."""
+    if name in PUBLIC_ASSETS:
+        return PUBLIC_ASSETS[name]
+    if match := _ITERATION_ASSET.match(name):
+        return PUBLIC_ASSETS[match.group(2)]
+    return None
+
+
+def iteration_path(iteration: int, name: str) -> str:
+    return f"iterations/{iteration}/{name}"
 
 
 class RunNotFoundError(KeyError):
@@ -57,7 +82,9 @@ class RunStore:
 
     # --- files ------------------------------------------------------------
     def save_bytes(self, run_id: str, name: str, data: bytes) -> None:
-        (self.run_dir(run_id) / name).write_bytes(data)
+        path = self.run_dir(run_id) / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
 
     def load_bytes(self, run_id: str, name: str) -> bytes | None:
         path = self.run_dir(run_id) / name
@@ -86,13 +113,14 @@ class RunStore:
         ]
 
     def asset_path(self, run_id: str, name: str) -> Path | None:
-        if name not in PUBLIC_ASSETS:
+        if asset_media_type(name) is None:
             return None
         path = self.run_dir(run_id) / name
         return path if path.exists() else None
 
     def _write_text(self, run_id: str, name: str, text: str) -> None:
         path = self.run_dir(run_id) / name
+        path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(path.suffix + ".tmp")
         tmp.write_text(text, encoding="utf-8")
         tmp.replace(path)  # atomic on POSIX

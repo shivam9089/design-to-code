@@ -1,0 +1,456 @@
+"""The agent loop as a LangGraph graph (PLAN.md §6).
+
+    analyze → generate → render ─┬─ build/runtime error → repair → render (≤ 2 per iteration)
+                                 └─ screenshot → evaluate → decide ─┬─ patch → render …
+                                                                     └─ finalize
+
+- evaluate: pixel diff + SSIM (render service) and an LLM visual critique → combined score.
+- decide: keeps the best iteration, reverts a patch that made things worse, and stops on the
+  target score, max iterations, stagnation, time or cost.
+- patch: search/replace edits for the top untried issues of the best iteration.
+
+The state holds only plain data, so any LangGraph checkpointer (memory, Postgres) can save it.
+Images and renders live in the run folder (RunStore), keyed by iteration.
+"""
+
+import base64
+import operator
+from typing import Annotated, Any, Literal, TypedDict
+
+from langgraph.graph import END, START, StateGraph
+
+from app.agent import prompts
+from app.agent.code import extract_code
+from app.agent.context import DeltaBuffer, RunContext
+from app.agent.edits import apply_edits
+from app.agent.schemas import CodeEdits, Critique, LayoutAnalysis
+from app.agent.scoring import combined_score
+from app.images import llm_copy
+from app.llm.base import Effort, LLMImage
+from app.runs.store import iteration_path
+
+EFFORT: dict[str, Effort] = {
+    "analyze": "high",
+    "generate": "high",
+    "critique": "medium",
+    "patch": "high",
+    "repair": "medium",
+}
+MAX_REPAIRS = 2  # per iteration
+MIN_GAIN = 0.01  # a smaller improvement counts as stagnation
+STAGNATION_LIMIT = 2  # stop after this many iterations in a row without real progress
+MAX_CRITIQUE_ISSUES = 6
+ISSUES_PER_PATCH = 3
+COST_STOP_FRACTION = 0.85  # don't start another iteration past this share of the budget
+RENDER_ASSETS = ("render.png", "render.html", "diff.png", "score.json")
+
+Outcome = Literal["scored", "broken", "no_change"]
+
+
+class AgentState(TypedDict, total=False):
+    analysis: dict[str, Any]
+    files: dict[str, str]
+    iteration: int  # 0 = first generation, then one per patch
+    repairs: int  # repair attempts in the current iteration
+    render_ok: bool
+    has_screenshot: bool
+    render_errors: list[str]
+    build_failed: bool
+    outcome: Outcome | None
+    last: dict[str, Any] | None  # latest score: {iteration, score, ssim, pixel_score, issues}
+    best: dict[str, Any] | None  # {iteration, score, files, issues}
+    targeted: list[str]  # issue titles the latest patch tried to fix
+    tried: Annotated[list[str], operator.add]  # issue titles whose patch didn't help
+    stale: int
+    history: Annotated[list[dict[str, Any]], operator.add]  # one entry per iteration
+    next: Literal["patch", "finalize"]
+    stop_reason: str | None
+
+
+def _pct(v: float) -> str:
+    return f"{round(v * 100)}%"
+
+
+def _issue_lines(issues: list[dict[str, Any]]) -> str:
+    lines = []
+    for i, issue in enumerate(issues, 1):
+        r = issue["region"]
+        lines.append(
+            f"{i}. [{issue['severity']}] {issue['title']} "
+            f"(region x={r['x']:.2f} y={r['y']:.2f} w={r['width']:.2f} h={r['height']:.2f})\n"
+            f"   Render: {issue['observed']}\n"
+            f"   Original: {issue['expected']}\n"
+            f"   Suggested fix: {issue['fix']}"
+        )
+    return "\n".join(lines)
+
+
+def remaining_issues(state: AgentState) -> list[dict[str, Any]]:
+    best = state.get("best")
+    if not best:
+        return []
+    tried = set(state.get("tried", []))
+    return [i for i in best["issues"] if i["title"] not in tried]
+
+
+def build_graph(ctx: RunContext):  # noqa: C901 - nodes are small closures over the run context
+    original = LLMImage(media_type="image/png", data=ctx.llm_image)
+    store, run_id = ctx.store, ctx.run_id
+
+    def save_iteration_file(n: int, name: str, data: bytes) -> None:
+        store.save_bytes(run_id, iteration_path(n, name), data)
+        store.save_bytes(run_id, name, data)  # top level shows the latest render while running
+
+    def emit_files(files: dict[str, str], iteration: int) -> None:
+        for path, content in files.items():
+            ctx.emit("file_updated", {"path": path, "content": content, "iteration": iteration})
+
+    # --- nodes --------------------------------------------------------------------------
+
+    async def analyze(state: AgentState) -> AgentState:
+        async with ctx.step("analyze", "Analyzing the screenshot") as info:
+            analysis, call = await ctx.provider.generate_structured(
+                step="analyze",
+                system=prompts.system_prompt(),
+                prompt=prompts.render(
+                    "analyze", width=ctx.viewport.width, height=ctx.viewport.height
+                ),
+                schema=LayoutAnalysis,
+                images=[original],
+                effort=EFFORT["analyze"],
+            )
+            ctx.record_call(call)
+            store.save_json(run_id, "analysis.json", analysis.model_dump())
+            ctx.emit("analysis", {"analysis": analysis.model_dump()})
+            info["summary"] = (
+                f"{len(analysis.sections)} sections, {len(analysis.colors)} colors · "
+                f"{analysis.page_type}"
+            )
+        return {"analysis": analysis.model_dump()}
+
+    async def generate(state: AgentState) -> AgentState:
+        ctx.emit("iteration_started", {"iteration": 0, "kind": "generate"})
+        async with ctx.step("generate", "Generating React + Tailwind code", 0) as info:
+            buffer = DeltaBuffer(ctx)
+            text, call = await ctx.provider.stream_text(
+                step="generate",
+                system=prompts.system_prompt(),
+                prompt=prompts.render(
+                    "generate",
+                    width=ctx.viewport.width,
+                    height=ctx.viewport.height,
+                    analysis_json=LayoutAnalysis.model_validate(state["analysis"]).model_dump_json(
+                        indent=2
+                    ),
+                ),
+                images=[original],
+                effort=EFFORT["generate"],
+                on_text=buffer.add,
+            )
+            buffer.flush()
+            ctx.record_call(call)
+            files = {"App.tsx": extract_code(text)}
+            emit_files(files, 0)
+            info["summary"] = f"{files['App.tsx'].count(chr(10))} lines"
+        return {"files": files, "iteration": 0, "repairs": 0, "stale": 0, "outcome": None}
+
+    async def render(state: AgentState) -> AgentState:
+        n = state["iteration"]
+        async with ctx.step("render", "Rendering in the sandbox", n) as info:
+            files = state["files"]
+            store.save_json(run_id, iteration_path(n, "files.json"), files)
+            store.save_files(run_id, files)
+            result = await ctx.renderer.render(files, ctx.viewport)
+            if result.screenshot_png_b64:
+                save_iteration_file(n, "render.png", base64.b64decode(result.screenshot_png_b64))
+            if result.html:
+                save_iteration_file(n, "render.html", result.html.encode("utf-8"))
+            ctx.emit(
+                "render_done",
+                {
+                    "iteration": n,
+                    "ok": result.ok,
+                    "has_screenshot": result.screenshot_png_b64 is not None,
+                    "build_errors": [e.model_dump() for e in result.build_errors],
+                    "console_errors": result.console_errors,
+                    "timings": result.timings,
+                },
+            )
+            errors = [
+                f"{e.file or 'App.tsx'}:{e.line or '?'}:{e.column or '?'} {e.message}"
+                for e in result.build_errors
+            ] + result.console_errors
+            info["summary"] = "rendered" if result.ok else f"{len(errors)} error(s)"
+        return {
+            "render_ok": result.ok,
+            "has_screenshot": result.screenshot_png_b64 is not None,
+            "render_errors": errors,
+            "build_failed": bool(result.build_errors),
+            "outcome": "broken",  # replaced by evaluate when there is a screenshot to score
+        }
+
+    async def repair(state: AgentState) -> AgentState:
+        n, attempt = state["iteration"], state.get("repairs", 0) + 1
+        async with ctx.step("repair", f"Fixing errors (attempt {attempt})", n) as info:
+            code = state["files"]["App.tsx"]
+            edits, call = await ctx.provider.generate_structured(
+                step="repair",
+                system=prompts.system_prompt(),
+                prompt=prompts.render(
+                    "repair",
+                    failure="build" if state.get("build_failed") else "run without errors",
+                    errors="\n".join(state.get("render_errors", []))[:4000],
+                    code=code,
+                ),
+                schema=CodeEdits,
+                effort=EFFORT["repair"],
+            )
+            ctx.record_call(call)
+            result = apply_edits(code, edits.edits)
+            if not result.applied:
+                info["summary"] = "no edit could be applied"
+                return {"repairs": MAX_REPAIRS}  # give up on this iteration
+            files = {**state["files"], "App.tsx": result.code}
+            emit_files(files, n)
+            info["summary"] = f"{len(result.applied)} edit(s)"
+        return {"files": files, "repairs": attempt}
+
+    async def evaluate(state: AgentState) -> AgentState:
+        n = state["iteration"]
+        async with ctx.step("evaluate", "Comparing with the original", n) as info:
+            reference = store.load_bytes(run_id, "reference.png")
+            render_png = store.load_bytes(run_id, iteration_path(n, "render.png"))
+            if reference is None or render_png is None:
+                raise RuntimeError("The reference image or the render is missing.")
+            diff = await ctx.renderer.diff(reference, render_png)
+            save_iteration_file(n, "diff.png", base64.b64decode(diff.heatmap_png_b64))
+
+            w, h = diff.width, diff.height
+            regions = "\n".join(
+                f"- x={r.x / w:.2f} y={r.y / h:.2f} w={r.width / w:.2f} h={r.height / h:.2f} "
+                f"({r.severity}, {_pct(r.pixel_mismatch)} pixels differ, SSIM {r.ssim:.2f})"
+                for r in diff.regions
+            )
+            critique, call = await ctx.provider.generate_structured(
+                step="critique",
+                system=prompts.system_prompt(),
+                prompt=prompts.render(
+                    "critique",
+                    width=ctx.viewport.width,
+                    height=ctx.viewport.height,
+                    regions=regions or "(none)",
+                    max_issues=MAX_CRITIQUE_ISSUES,
+                ),
+                schema=Critique,
+                images=[original, LLMImage(media_type="image/png", data=llm_copy(render_png))],
+                effort=EFFORT["critique"],
+            )
+            ctx.record_call(call)
+            similarity = max(0.0, min(1.0, critique.similarity))
+            score = combined_score(
+                ssim=diff.ssim, pixel_score=diff.pixel_score, critique=similarity
+            )
+            issues = [i.model_dump() for i in critique.issues[:MAX_CRITIQUE_ISSUES]]
+            details = {
+                **score.model_dump(),
+                "iteration": n,
+                "summary": critique.summary,
+                "issues": issues,
+                "regions": [r.model_dump() for r in diff.regions],
+                "size_mismatch": diff.size_mismatch,
+                "render_errors": state.get("render_errors", []),
+            }
+            store.save_json(run_id, iteration_path(n, "score.json"), details)
+            store.save_json(run_id, "score.json", details)
+            ctx.emit("scored", details)
+            info["summary"] = (
+                f"score {_pct(score.score)} · SSIM {score.ssim:.2f} · critique {_pct(similarity)}"
+            )
+        return {
+            "outcome": "scored",
+            "last": {
+                "iteration": n,
+                "score": score.score,
+                "ssim": score.ssim,
+                "pixel_score": score.pixel_score,
+                "critique_score": similarity,
+                "issues": issues,
+                "render_ok": bool(state.get("render_ok")),
+            },
+        }
+
+    async def decide(state: AgentState) -> AgentState:
+        n = state["iteration"]
+        best = state.get("best")
+        stale = state.get("stale", 0)
+        outcome = state.get("outcome")
+        last = state.get("last") if outcome == "scored" else None
+        update: AgentState = {}
+
+        if last is not None and (best is None or last["score"] > best["score"]):
+            gain = last["score"] - (best["score"] if best else 0.0)
+            stale = stale + 1 if best is not None and gain < MIN_GAIN else 0
+            decision = "improved" if best is not None else "first"
+            best = {
+                "iteration": n,
+                "score": last["score"],
+                "files": state["files"],
+                "issues": last["issues"],
+                "render_ok": last["render_ok"],
+            }
+        else:
+            decision = "regressed" if last is not None else (outcome or "broken")
+            stale += 1
+            update["tried"] = list(state.get("targeted", []))
+            if best is not None and state.get("files") != best["files"]:
+                update["files"] = best["files"]  # revert to the best snapshot
+                emit_files(best["files"], best["iteration"])
+
+        tried_after = state.get("tried", []) + update.get("tried", [])
+        remaining = remaining_issues({"best": best, "tried": tried_after})
+        limits = ctx.limits
+        if best is None:
+            stop = "The first version did not render."
+        elif best["score"] >= limits.target_score:
+            stop = f"Reached the target score ({_pct(limits.target_score)})."
+        elif n + 1 >= limits.max_iterations:
+            stop = f"Used all {limits.max_iterations} iterations."
+        elif stale >= STAGNATION_LIMIT:
+            stop = "No real improvement in the last two iterations."
+        elif not remaining:
+            stop = "No issues left to try."
+        elif ctx.elapsed_s >= limits.max_seconds:
+            stop = "Time budget used."
+        elif ctx.total_cost_usd >= COST_STOP_FRACTION * limits.max_cost_usd:
+            stop = "Cost budget nearly used."
+        else:
+            stop = None
+
+        entry = {
+            "iteration": n,
+            "decision": decision,
+            "score": last["score"] if last else None,
+            "best_iteration": best["iteration"] if best else None,
+            "best_score": best["score"] if best else None,
+            "reverted": decision in ("regressed", "broken", "no_change") and best is not None,
+            "next": "finalize" if stop else "patch",
+            "stop_reason": stop,
+        }
+        ctx.emit("iteration_finished", entry)
+        return {
+            **update,
+            "best": best,
+            "stale": stale,
+            "history": [entry],
+            "next": "finalize" if stop else "patch",
+            "stop_reason": stop,
+        }
+
+    async def patch(state: AgentState) -> AgentState:
+        n = state["iteration"] + 1
+        best = state["best"]
+        assert best is not None
+        issues = remaining_issues(state)[:ISSUES_PER_PATCH]
+        titles = [i["title"] for i in issues]
+        ctx.emit("iteration_started", {"iteration": n, "kind": "patch", "issues": titles})
+        async with ctx.step("patch", f"Fixing {len(issues)} issue(s)", n) as info:
+            best_render = store.load_bytes(run_id, iteration_path(best["iteration"], "render.png"))
+            images = [original]
+            if best_render is not None:
+                images.append(LLMImage(media_type="image/png", data=llm_copy(best_render)))
+            tried = state.get("tried", [])
+            avoid = (
+                "These earlier fixes did not help, so try a different approach for them or "
+                "leave them alone:\n" + "\n".join(f"- {t}" for t in tried) + "\n"
+                if tried
+                else ""
+            )
+            code = state["files"]["App.tsx"]
+            edits, call = await ctx.provider.generate_structured(
+                step="patch",
+                system=prompts.system_prompt(),
+                prompt=prompts.render(
+                    "patch",
+                    width=ctx.viewport.width,
+                    height=ctx.viewport.height,
+                    issues=_issue_lines(issues),
+                    avoid=avoid,
+                    code=code,
+                ),
+                schema=CodeEdits,
+                images=images,
+                effort=EFFORT["patch"],
+            )
+            ctx.record_call(call)
+            result = apply_edits(code, edits.edits)
+            ctx.emit(
+                "patch_applied",
+                {
+                    "iteration": n,
+                    "applied": [e.reason for e in result.applied],
+                    "failed": [{"reason": e.reason, "why": why} for e, why in result.failed],
+                },
+            )
+            info["summary"] = f"{len(result.applied)} of {len(edits.edits)} edit(s) applied"
+            if not result.applied:
+                return {"iteration": n, "repairs": 0, "targeted": titles, "outcome": "no_change"}
+            files = {**state["files"], "App.tsx": result.code}
+            emit_files(files, n)
+        return {"files": files, "iteration": n, "repairs": 0, "targeted": titles, "outcome": None}
+
+    async def finalize(state: AgentState) -> AgentState:
+        best = state.get("best")
+        async with ctx.step("finalize", "Keeping the best version") as info:
+            if best is not None:
+                store.save_files(run_id, best["files"])
+                for name in RENDER_ASSETS:
+                    data = store.load_bytes(run_id, iteration_path(best["iteration"], name))
+                    if data is not None:
+                        store.save_bytes(run_id, name, data)
+                emit_files(best["files"], best["iteration"])
+                info["summary"] = f"iteration {best['iteration']} · score {_pct(best['score'])}"
+            else:
+                info["summary"] = "nothing rendered"
+            ctx.emit(
+                "finalized",
+                {
+                    "best_iteration": best["iteration"] if best else None,
+                    "score": best["score"] if best else None,
+                    "iterations": state.get("iteration", 0) + 1,
+                    "stop_reason": state.get("stop_reason"),
+                },
+            )
+        return {}
+
+    # --- routing --------------------------------------------------------------------------
+
+    def after_render(state: AgentState) -> str:
+        if not state.get("render_ok") and state.get("repairs", 0) < MAX_REPAIRS:
+            return "repair"
+        return "evaluate" if state.get("has_screenshot") else "decide"
+
+    def after_patch(state: AgentState) -> str:
+        return "decide" if state.get("outcome") == "no_change" else "render"
+
+    builder = StateGraph(AgentState)
+    for name, node in [
+        ("analyze", analyze),
+        ("generate", generate),
+        ("render", render),
+        ("repair", repair),
+        ("evaluate", evaluate),
+        ("decide", decide),
+        ("patch", patch),
+        ("finalize", finalize),
+    ]:
+        builder.add_node(name, node)
+    builder.add_edge(START, "analyze")
+    builder.add_edge("analyze", "generate")
+    builder.add_edge("generate", "render")
+    builder.add_conditional_edges("render", after_render, ["repair", "evaluate", "decide"])
+    builder.add_edge("repair", "render")
+    builder.add_edge("evaluate", "decide")
+    builder.add_conditional_edges("decide", lambda s: s["next"], ["patch", "finalize"])
+    builder.add_conditional_edges("patch", after_patch, ["render", "decide"])
+    builder.add_edge("finalize", END)
+    return builder.compile(checkpointer=ctx.checkpointer)

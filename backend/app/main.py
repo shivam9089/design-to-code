@@ -1,11 +1,12 @@
 import asyncio
 import logging
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
+from app.agent.checkpoint import open_checkpointer
 from app.api import health, runs
 from app.core.config import get_settings
 from app.renderer_client import RendererClient
@@ -22,12 +23,16 @@ async def lifespan(app: FastAPI):
     app.state.bus = EventBus(app.state.store)
     app.state.renderer = RendererClient(settings.renderer_url, settings.renderer_timeout_s)
     app.state.tasks = set()
-    yield
-    # Cancel runs still in flight on shutdown.
-    for task in list(app.state.tasks):
-        task.cancel()
-    if app.state.tasks:
-        await asyncio.gather(*app.state.tasks, return_exceptions=True)
+    async with AsyncExitStack() as stack:
+        app.state.checkpointer, app.state.checkpointer_kind = await open_checkpointer(
+            settings, stack
+        )
+        yield
+        # Cancel runs still in flight on shutdown (before the checkpointer closes).
+        for task in list(app.state.tasks):
+            task.cancel()
+        if app.state.tasks:
+            await asyncio.gather(*app.state.tasks, return_exceptions=True)
 
 
 def create_app() -> FastAPI:

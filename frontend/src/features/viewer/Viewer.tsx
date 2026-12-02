@@ -1,34 +1,37 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
-import { assetUrl, fetchRenderHtml, type Viewport } from '../../api/runs.ts'
+import { assetUrl, fetchRenderHtml, iterationAsset, type Viewport } from '../../api/runs.ts'
 import { useRunStore } from '../run/runStore.ts'
+import { defaultIteration, type IterationState } from '../run/runState.ts'
 import { DiffView, OverlayView } from './Compare.tsx'
 import { useFitScale } from './useFitScale.ts'
 
 type Tab = 'preview' | 'overlay' | 'diff' | 'original' | 'code' | 'analysis'
 
-function Preview({ runId, viewport }: { runId: string; viewport: Viewport }) {
-  const render = useRunStore((s) => s.render)
+function Preview({ runId, viewport, it }: { runId: string; viewport: Viewport; it: IterationState }) {
+  const render = it.render
   const { ref, scale } = useFitScale(viewport)
   const { data: html, error } = useQuery({
-    queryKey: ['render-html', runId, render?.seq],
-    queryFn: () => fetchRenderHtml(runId),
-    enabled: Boolean(render?.hasScreenshot),
+    queryKey: ['render-html', runId, it.index, render?.seq],
+    queryFn: () => fetchRenderHtml(runId, it.index),
+    enabled: Boolean(render?.has_screenshot),
   })
 
   if (!render) return <Empty>The preview appears once the code is rendered.</Empty>
-  if (render.buildErrors.length > 0) {
+  if (!render.has_screenshot) {
     return (
-      <ErrorList title="The generated code did not build" items={render.buildErrors.map((e) =>
-        `${e.file ?? ''}${e.line ? `:${e.line}` : ''} ${e.message}`)} />
+      <ErrorList
+        title="This version did not build"
+        items={render.build_errors.map((e) => `${e.file ?? ''}${e.line ? `:${e.line}` : ''} ${e.message}`)}
+      />
     )
   }
   if (error) return <Empty>{(error as Error).message}</Empty>
 
   return (
     <div className="space-y-3">
-      {render.consoleErrors.length > 0 && (
-        <ErrorList title="Runtime errors in the preview" items={render.consoleErrors} />
+      {render.console_errors.length > 0 && (
+        <ErrorList title="Runtime errors in the preview" items={render.console_errors} />
       )}
       <div ref={ref} className="w-full">
         <div
@@ -77,13 +80,16 @@ function ErrorList({ title, items }: { title: string; items: string[] }) {
 }
 
 export function Viewer() {
-  const { runId, viewport, files, streamingCode, analysis, status, render, score } = useRunStore()
+  const state = useRunStore()
+  const { runId, viewport, streamingCode, analysis, status, iterations, selectedIteration, bestIteration } = state
+  const shownIndex = selectedIteration ?? defaultIteration(state)
+  const it = shownIndex !== null ? iterations[shownIndex] : undefined
 
-  // Follow the run automatically (code tab while code streams, preview once rendered),
-  // but keep the user's own tab choice until the run reaches its next phase.
-  const streaming = streamingCode.length > 0 && !files['App.tsx']
-  const phase = `${runId}:${render ? `render-${render.seq}` : streaming ? 'streaming' : 'waiting'}`
-  const autoTab: Tab = streaming ? 'code' : 'preview'
+  // Follow the run automatically (code while the first version streams, then preview, and
+  // the diff once a patch is scored), but keep the user's own tab until the next phase.
+  const streaming = streamingCode.length > 0 && iterations.length <= 1 && !iterations[0]?.files
+  const phase = `${runId}:${shownIndex}:${it?.score ? 'scored' : it?.render ? 'rendered' : streaming ? 'streaming' : 'waiting'}`
+  const autoTab: Tab = streaming ? 'code' : it?.score && it.index > 0 ? 'diff' : 'preview'
   const [choice, setChoice] = useState<{ phase: string; tab: Tab } | null>(null)
   const tab = choice?.phase === phase ? choice.tab : autoTab
 
@@ -91,7 +97,8 @@ export function Viewer() {
     return <Empty>Upload a screenshot to start. The result appears here.</Empty>
   }
 
-  const code = files['App.tsx'] ?? streamingCode
+  const code = it?.files?.['App.tsx'] ?? (shownIndex === 0 || shownIndex === null ? streamingCode : '')
+  const score = it?.score ?? null
   const tabs: { id: Tab; label: string }[] = [
     { id: 'preview', label: 'Preview' },
     { id: 'overlay', label: 'Overlay' },
@@ -103,33 +110,47 @@ export function Viewer() {
 
   return (
     <section>
-      <div role="tablist" className="mb-4 flex gap-1 border-b border-slate-200">
-        {tabs.map((t) => (
-          <button
-            key={t.id}
-            role="tab"
-            aria-selected={tab === t.id}
-            onClick={() => setChoice({ phase, tab: t.id })}
-            className={`-mb-px border-b-2 px-3 py-2 text-sm ${
-              tab === t.id
-                ? 'border-indigo-600 font-medium text-indigo-700'
-                : 'border-transparent text-slate-500 hover:text-slate-700'
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
+      <div className="mb-4 flex items-end justify-between gap-4 border-b border-slate-200">
+        <div role="tablist" className="flex gap-1">
+          {tabs.map((t) => (
+            <button
+              key={t.id}
+              role="tab"
+              aria-selected={tab === t.id}
+              onClick={() => setChoice({ phase, tab: t.id })}
+              className={`-mb-px border-b-2 px-3 py-2 text-sm ${
+                tab === t.id
+                  ? 'border-indigo-600 font-medium text-indigo-700'
+                  : 'border-transparent text-slate-500 hover:text-slate-700'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+        {it && (
+          <span className="pb-2 text-xs text-slate-500" data-testid="shown-iteration">
+            Iteration #{it.index}
+            {it.index === bestIteration && status !== 'running' && ' · best'}
+          </span>
+        )}
       </div>
 
-      {tab === 'preview' && <Preview runId={runId} viewport={viewport} />}
+      {tab === 'preview' &&
+        (it ? <Preview runId={runId} viewport={viewport} it={it} /> : <Empty>The preview appears once the code is rendered.</Empty>)}
       {tab === 'overlay' &&
-        (render?.hasScreenshot ? (
-          <OverlayView runId={runId} viewport={viewport} version={render.seq} />
+        (it?.render?.has_screenshot ? (
+          <OverlayView
+            runId={runId}
+            viewport={viewport}
+            renderAsset={iterationAsset(it.index, 'render.png')}
+            version={it.render.seq}
+          />
         ) : (
           <Empty>The overlay appears once the code is rendered.</Empty>
         ))}
       {tab === 'diff' &&
-        (score ? (
+        (it && score ? (
           <DiffView runId={runId} viewport={viewport} score={score} />
         ) : (
           <Empty>The comparison appears after the render is scored.</Empty>
@@ -145,7 +166,7 @@ export function Viewer() {
         (code ? (
           <pre className="max-h-[70vh] overflow-auto rounded-lg bg-slate-950 p-4 text-xs leading-relaxed text-slate-100">
             <code>{code}</code>
-            {status === 'running' && !files['App.tsx'] && <span className="animate-pulse">▍</span>}
+            {status === 'running' && streaming && <span className="animate-pulse">▍</span>}
           </pre>
         ) : (
           <Empty>Code streams here while it's generated.</Empty>

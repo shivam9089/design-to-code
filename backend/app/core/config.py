@@ -30,6 +30,13 @@ class Settings(BaseSettings):
     record_runs: bool = False
     max_run_cost_usd: float = 1.50
 
+    # Agent loop (PLAN.md §6.3)
+    max_iterations: int = 4  # renders scored per run, including the first version
+    target_score: float = 0.90  # stop once the combined score reaches this
+    max_run_seconds: int = 900
+    # LangGraph checkpoints: "auto" uses Postgres when DATABASE_URL is reachable, else memory.
+    checkpointer: Literal["auto", "postgres", "memory"] = "auto"
+
     # Services
     database_url: str = "postgresql://d2c:d2c@localhost:5432/d2c"
     renderer_url: str = "http://localhost:4001"

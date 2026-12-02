@@ -3,7 +3,8 @@ services:
     image: pgvector/pgvector:pg16
     environment:
       POSTGRES_USER: d2c
-      POSTGRES_PASSWORD: d2c
+      # Set POSTGRES_PASSWORD in .env for any deployment; "d2c" is for local use only.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-d2c}
       POSTGRES_DB: d2c
     ports:
       - "5432:5432"
@@ -32,7 +33,9 @@ services:
       - path: .env
         required: false
     environment:
-      DATABASE_URL: postgresql://d2c:d2c@postgres:5432/d2c
+      DATABASE_URL: postgresql://d2c:${POSTGRES_PASSWORD:-d2c}@postgres:5432/d2c
+      # In containers, Postgres is required: fail at startup instead of falling back to memory.
+      CHECKPOINTER: postgres
       RENDERER_URL: http://renderer:4001
       CORS_ORIGINS: http://localhost:5173
       DATA_DIR: /data

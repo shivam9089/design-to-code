@@ -1,6 +1,8 @@
 import type {
-  BuildError,
+  Decision,
+  IterationKind,
   LLMCall,
+  RenderInfo,
   RunEvent,
   RunStatus,
   ScoreData,
@@ -19,23 +21,34 @@ export type StepState = {
   costUsd: number
 }
 
+export type IterationState = {
+  index: number
+  kind: IterationKind
+  status: 'running' | 'done' | 'failed'
+  targets: string[] // issue titles a patch iteration tries to fix
+  steps: StepState[] // in arrival order (repair may appear more than once)
+  files: Record<string, string> | null
+  render: (RenderInfo & { seq: number }) | null
+  score: (ScoreData & { seq: number }) | null
+  patch: { applied: string[]; failed: { reason: string; why: string }[] } | null
+  decision: Decision | null
+  reverted: boolean
+}
+
 export type RunState = {
   runId: string | null
   status: 'idle' | RunStatus
   viewport: Viewport | null
   model: string | null
-  steps: Record<StepId, StepState>
-  streamingCode: string
-  files: Record<string, string>
+  limits: { max_iterations: number; target_score: number } | null
+  steps: Record<'analyze' | 'finalize', StepState> // steps outside the iterations
+  iterations: IterationState[]
+  streamingCode: string // the first generation, while it streams
+  files: Record<string, string> // current working files
   analysis: Record<string, unknown> | null
-  render: {
-    ok: boolean
-    hasScreenshot: boolean
-    buildErrors: BuildError[]
-    consoleErrors: string[]
-    seq: number
-  } | null
-  score: (ScoreData & { seq: number }) | null
+  bestIteration: number | null
+  bestScore: number | null
+  stopReason: string | null
   error: { step: StepId; kind: string; message: string } | null
   calls: LLMCall[]
   totalCostUsd: number
@@ -43,32 +56,32 @@ export type RunState = {
   lastSeq: number
 }
 
-const STEP_LABELS: Record<StepId, string> = {
-  analyze: 'Analyze the screenshot',
-  generate: 'Generate React + Tailwind',
-  render: 'Render in the sandbox',
-  evaluate: 'Compare with the original',
-}
-
-const initialSteps = (): Record<StepId, StepState> =>
-  Object.fromEntries(
-    (Object.keys(STEP_LABELS) as StepId[]).map((id) => [
-      id,
-      { id, label: STEP_LABELS[id], status: 'pending', durationMs: null, summary: null, costUsd: 0 },
-    ]),
-  ) as Record<StepId, StepState>
+const step = (id: StepId, label: string, status: StepStatus = 'pending'): StepState => ({
+  id,
+  label,
+  status,
+  durationMs: null,
+  summary: null,
+  costUsd: 0,
+})
 
 export const initialRunState = (runId: string | null = null): RunState => ({
   runId,
   status: runId ? 'running' : 'idle',
   viewport: null,
   model: null,
-  steps: initialSteps(),
+  limits: null,
+  steps: {
+    analyze: step('analyze', 'Analyze the screenshot'),
+    finalize: step('finalize', 'Keep the best version'),
+  },
+  iterations: [],
   streamingCode: '',
   files: {},
   analysis: null,
-  render: null,
-  score: null,
+  bestIteration: null,
+  bestScore: null,
+  stopReason: null,
   error: null,
   calls: [],
   totalCostUsd: 0,
@@ -76,10 +89,61 @@ export const initialRunState = (runId: string | null = null): RunState => ({
   lastSeq: 0,
 })
 
-const updateStep = (state: RunState, id: StepId, patch: Partial<StepState>): RunState => ({
-  ...state,
-  steps: { ...state.steps, [id]: { ...state.steps[id], ...patch } },
+const newIteration = (index: number, kind: IterationKind, targets: string[] = []): IterationState => ({
+  index,
+  kind,
+  status: 'running',
+  targets,
+  steps: [],
+  files: null,
+  render: null,
+  score: null,
+  patch: null,
+  decision: null,
+  reverted: false,
 })
+
+const isTopLevel = (id: StepId): id is 'analyze' | 'finalize' => id === 'analyze' || id === 'finalize'
+
+/** LLM call steps that are reported under another step name. */
+const CALL_STEP: Record<string, StepId> = { critique: 'evaluate' }
+
+function updateIteration(
+  state: RunState,
+  index: number | null | undefined,
+  update: (it: IterationState) => IterationState,
+): RunState {
+  const i = index ?? state.iterations.length - 1
+  const target = state.iterations[i]
+  if (!target) return state
+  const iterations = state.iterations.slice()
+  iterations[i] = update(target)
+  return { ...state, iterations }
+}
+
+/** Updates the latest step with this id in an iteration (the running one, if any). */
+function updateIterationStep(it: IterationState, id: StepId, patch: Partial<StepState>): IterationState {
+  const idx = it.steps.findLastIndex((s) => s.id === id)
+  if (idx < 0) return it
+  const steps = it.steps.slice()
+  steps[idx] = { ...steps[idx], ...patch }
+  return { ...it, steps }
+}
+
+function updateStep(
+  state: RunState,
+  id: StepId,
+  iteration: number | null | undefined,
+  patch: (s: StepState) => Partial<StepState>,
+): RunState {
+  if (isTopLevel(id)) {
+    return { ...state, steps: { ...state.steps, [id]: { ...state.steps[id], ...patch(state.steps[id]) } } }
+  }
+  return updateIteration(state, iteration, (it) => {
+    const current = it.steps.findLast((s) => s.id === id)
+    return current ? updateIterationStep(it, id, patch(current)) : it
+  })
+}
 
 /** Pure reducer: applies one server event. Duplicate or old events (by seq) are ignored. */
 export function reduceRun(state: RunState, event: RunEvent): RunState {
@@ -88,50 +152,112 @@ export function reduceRun(state: RunState, event: RunEvent): RunState {
 
   switch (event.type) {
     case 'run_started':
-      return { ...s, status: 'running', viewport: event.data.viewport, model: event.data.model }
-    case 'step_started':
-      return updateStep(s, event.data.step, { status: 'running', label: event.data.label })
+      return {
+        ...s,
+        status: 'running',
+        viewport: event.data.viewport,
+        model: event.data.model,
+        limits: event.data.limits ?? null,
+      }
+    case 'step_started': {
+      const { step: id, label, iteration } = event.data
+      if (isTopLevel(id)) return updateStep(s, id, null, () => ({ status: 'running', label }))
+      return updateIteration(s, iteration, (it) => ({ ...it, steps: [...it.steps, step(id, label, 'running')] }))
+    }
     case 'step_finished':
-      return updateStep(s, event.data.step, {
+      return updateStep(s, event.data.step, event.data.iteration, () => ({
         status: 'done',
         durationMs: event.data.duration_ms,
         summary: event.data.summary,
-      })
+      }))
     case 'llm_call': {
       const call = event.data
-      const step = call.step as StepId
-      const withCall = { ...s, calls: [...s.calls, call], totalCostUsd: s.totalCostUsd + (call.cost_usd ?? 0) }
-      return step in s.steps
-        ? updateStep(withCall, step, { costUsd: s.steps[step].costUsd + (call.cost_usd ?? 0) })
-        : withCall
+      const id = (CALL_STEP[call.step] ?? call.step) as StepId
+      const cost = call.cost_usd ?? 0
+      const withCall = { ...s, calls: [...s.calls, call], totalCostUsd: s.totalCostUsd + cost }
+      return updateStep(withCall, id, null, (st) => ({ costUsd: st.costUsd + cost }))
     }
     case 'analysis':
       return { ...s, analysis: event.data.analysis }
+    case 'iteration_started': {
+      const it = newIteration(event.data.iteration, event.data.kind, event.data.issues)
+      const iterations = s.iterations.slice()
+      iterations[event.data.iteration] = it
+      return { ...s, iterations }
+    }
     case 'code_delta':
       return { ...s, streamingCode: s.streamingCode + event.data.text }
-    case 'file_updated':
-      return { ...s, files: { ...s.files, [event.data.path]: event.data.content } }
+    case 'file_updated': {
+      const files = { ...s.files, [event.data.path]: event.data.content }
+      const { iteration } = event.data
+      // A revert re-sends an older iteration's files: that changes the working files only.
+      if (iteration === undefined || iteration !== s.iterations.length - 1) return { ...s, files }
+      return updateIteration({ ...s, files }, iteration, (it) => ({
+        ...it,
+        files: { ...(it.files ?? {}), [event.data.path]: event.data.content },
+      }))
+    }
+    case 'patch_applied':
+      return updateIteration(s, event.data.iteration, (it) => ({
+        ...it,
+        patch: { applied: event.data.applied, failed: event.data.failed },
+      }))
     case 'render_done':
+      return updateIteration(s, event.data.iteration, (it) => ({
+        ...it,
+        render: { ...event.data, seq: event.seq },
+      }))
+    case 'scored':
+      return updateIteration(s, event.data.iteration, (it) => ({
+        ...it,
+        score: { ...event.data, seq: event.seq },
+      }))
+    case 'iteration_finished': {
+      const d = event.data
+      return updateIteration(
+        { ...s, bestIteration: d.best_iteration, bestScore: d.best_score, stopReason: d.stop_reason },
+        d.iteration,
+        (it) => ({
+          ...it,
+          status: d.decision === 'broken' ? 'failed' : 'done',
+          decision: d.decision,
+          reverted: d.reverted,
+        }),
+      )
+    }
+    case 'finalized':
       return {
         ...s,
-        render: {
-          ok: event.data.ok,
-          hasScreenshot: event.data.has_screenshot,
-          buildErrors: event.data.build_errors,
-          consoleErrors: event.data.console_errors,
-          seq: event.seq,
-        },
+        bestIteration: event.data.best_iteration,
+        bestScore: event.data.score,
+        stopReason: event.data.stop_reason,
       }
-    case 'scored':
-      return { ...s, score: { ...event.data, seq: event.seq } }
-    case 'error':
-      return updateStep({ ...s, error: event.data }, event.data.step, { status: 'failed' })
+    case 'error': {
+      const withError = { ...s, error: event.data }
+      const failed = updateStep(withError, event.data.step, null, () => ({ status: 'failed' }))
+      return isTopLevel(event.data.step)
+        ? failed
+        : updateIteration(failed, null, (it) => ({ ...it, status: 'failed' }))
+    }
     case 'run_finished':
       return {
         ...s,
         status: event.data.status,
         totalCostUsd: event.data.total_cost_usd,
         durationMs: event.data.duration_ms,
+        bestIteration: event.data.best_iteration ?? s.bestIteration,
+        bestScore: event.data.score ?? s.bestScore,
+        stopReason: event.data.stop_reason ?? s.stopReason,
       }
   }
+}
+
+/** Iteration the viewer should show by default: the latest one with a render while running,
+ *  the best one once the run is over. */
+export function defaultIteration(state: RunState): number | null {
+  if (state.status !== 'running' && state.bestIteration !== null) return state.bestIteration
+  for (let i = state.iterations.length - 1; i >= 0; i--) {
+    if (state.iterations[i]?.render?.has_screenshot) return i
+  }
+  return state.iterations.length ? state.iterations.length - 1 : null
 }

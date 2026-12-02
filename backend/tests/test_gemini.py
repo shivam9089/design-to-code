@@ -24,6 +24,11 @@ IMAGE = LLMImage(media_type="image/png", data=b"\x89PNG fake")
 
 
 @pytest.fixture(autouse=True)
+def no_busy_wait(monkeypatch):
+    monkeypatch.setattr(gemini_provider, "BUSY_RETRY_DELAY_SECONDS", 0)
+
+
+@pytest.fixture(autouse=True)
 def reset_cooldowns():
     gemini_provider._cooldown_until.clear()
     yield
@@ -240,11 +245,16 @@ async def test_all_models_unavailable_raises_clear_error():
         fail={"gemini-3.8-flash": overloaded(), "gemini-3.5-flash-lite": overloaded()}
     )
     provider = GeminiProvider(
-        "gemini-3.8-flash", fallback_models=["gemini-3.5-flash-lite"], client=client
+        "gemini-3.8-flash",
+        fallback_models=["gemini-3.5-flash-lite"],
+        client=client,
+        busy_retry_delay=0,
     )
     with pytest.raises(LLMUnavailableError) as exc:
         await provider.stream_text(step="generate", system="s", prompt="p")
     assert exc.value.kind == "unavailable"
+    # Both models, then (after the wait) both again.
+    assert client.models == ["gemini-3.8-flash", "gemini-3.5-flash-lite"] * 2
 
 
 async def test_overloaded_model_is_skipped_on_the_next_call():
@@ -256,3 +266,61 @@ async def test_overloaded_model_is_skipped_on_the_next_call():
     await provider.stream_text(step="generate", system="s", prompt="p")
     # Second call goes straight to the fallback instead of waiting on the busy model again.
     assert client.models == ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.5-flash-lite"]
+
+
+def busy_event(code: str | None = "UNAVAILABLE"):
+    """The in-stream error the real API sent on 2026-12-02 for gemini-3.5-flash-lite."""
+    return SimpleNamespace(
+        event_type="error",
+        error=SimpleNamespace(
+            code=code,
+            message="gemini-3.5-flash-lite is currently experiencing high demand, spikes in "
+            "demand are usually temporary. Please try again later.",
+        ),
+    )
+
+
+class ScriptedClient:
+    """Returns the scripted event lists in order, one per request."""
+
+    def __init__(self, *scripts):
+        self.scripts = list(scripts)
+        self.models: list[str] = []
+
+        async def create(**kwargs):
+            self.models.append(kwargs["model"])
+            return FakeStream(self.scripts.pop(0))
+
+        self.aio = SimpleNamespace(interactions=SimpleNamespace(create=create))
+
+
+@pytest.mark.parametrize("code", ["UNAVAILABLE", None])
+async def test_in_stream_busy_error_falls_back(code):
+    client = ScriptedClient([busy_event(code)], [delta("ok"), completed()])
+    provider = GeminiProvider(
+        "gemini-3.8-flash", fallback_models=["gemini-3.5-flash-lite"], client=client
+    )
+    text, call = await provider.stream_text(step="generate", system="s", prompt="p")
+    assert text == "ok" and call.model == "gemini-3.5-flash-lite"
+
+
+async def test_in_stream_quota_error_is_a_rate_limit():
+    client = ScriptedClient([busy_event("RESOURCE_EXHAUSTED")])
+    provider = GeminiProvider("gemini-3.8-flash", client=client, busy_retry_delay=0)
+    client.scripts.append([busy_event("RESOURCE_EXHAUSTED")])
+    with pytest.raises(LLMRateLimitError):
+        await provider.stream_text(step="generate", system="s", prompt="p")
+
+
+async def test_waits_and_retries_when_every_model_is_busy():
+    client = ScriptedClient([busy_event()], [busy_event()], [delta("after the spike"), completed()])
+    provider = GeminiProvider(
+        "gemini-3.8-flash",
+        fallback_models=["gemini-3.5-flash-lite"],
+        client=client,
+        busy_retry_delay=0,
+    )
+    text, call = await provider.stream_text(step="generate", system="s", prompt="p")
+    assert text == "after the spike"
+    # The retry starts again from the main model, even though it is cooling down.
+    assert client.models == ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.8-flash"]

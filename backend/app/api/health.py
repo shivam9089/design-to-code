@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 
 import httpx
 import psycopg
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 
 from app import __version__
@@ -27,6 +27,9 @@ class ConfigSummary(BaseModel):
     app_mode: str
     byok_enabled: bool
     server_key_configured: bool  # never the key itself
+    checkpointer: str  # "postgres", "memory" or "not started"
+    max_iterations: int
+    target_score: float
 
 
 class HealthResponse(BaseModel):
@@ -60,7 +63,9 @@ async def check_renderer(base_url: str) -> DependencyCheck:
 
 
 @router.get("/health", response_model=HealthResponse)
-async def health(settings: Annotated[Settings, Depends(get_settings)]) -> HealthResponse:
+async def health(
+    request: Request, settings: Annotated[Settings, Depends(get_settings)]
+) -> HealthResponse:
     database, renderer = await asyncio.gather(
         check_database(settings.database_url), check_renderer(settings.renderer_url)
     )
@@ -76,5 +81,8 @@ async def health(settings: Annotated[Settings, Depends(get_settings)]) -> Health
             app_mode=settings.app_mode,
             byok_enabled=settings.byok_enabled,
             server_key_configured=settings.server_key_configured,
+            checkpointer=getattr(request.app.state, "checkpointer_kind", "not started"),
+            max_iterations=settings.max_iterations,
+            target_score=settings.target_score,
         ),
     )

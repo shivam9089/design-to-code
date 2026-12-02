@@ -37,6 +37,13 @@ def _to_png(img: Image.Image) -> bytes:
     return buf.getvalue()
 
 
+def llm_copy(png: bytes) -> bytes:
+    """Downscaled copy of a render for the model (same size limit as the upload copy)."""
+    img = Image.open(io.BytesIO(png)).convert("RGB")
+    img.thumbnail((LLM_MAX_EDGE, LLM_MAX_EDGE), Image.Resampling.LANCZOS)
+    return _to_png(img)
+
+
 def infer_viewport(width: int, height: int, requested_width: int | None = None) -> Viewport:
     """CSS viewport for the render. Very wide images are assumed to be 2x (retina) captures."""
     if requested_width is not None:

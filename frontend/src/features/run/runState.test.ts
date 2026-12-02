@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { RunEvent } from '../../api/runs.ts'
-import { initialRunState, reduceRun } from './runState.ts'
+import type { RunEvent, ScoreData } from '../../api/runs.ts'
+import { defaultIteration, initialRunState, reduceRun } from './runState.ts'
 
 const ts = '2026-12-02T00:00:00Z'
 const call = (step: string, cost: number) => ({
@@ -12,76 +12,131 @@ const call = (step: string, cost: number) => ({
   latency_ms: 10,
   stop_reason: 'end_turn',
 })
+const scoreData = (iteration: number, score: number): ScoreData => ({
+  iteration,
+  score,
+  pixel_score: 0.9,
+  ssim: 0.8,
+  critique_score: 0.75,
+  weights: { ssim: 0.4, pixel: 0.2, critique: 0.4 },
+  summary: 'close',
+  issues: [],
+  regions: [],
+  size_mismatch: null,
+})
+const render = (iteration: number) => ({
+  iteration,
+  ok: true,
+  has_screenshot: true,
+  build_errors: [],
+  console_errors: [],
+  timings: {},
+})
 
-const events: RunEvent[] = [
-  { seq: 1, ts, type: 'run_started', data: { viewport: { width: 800, height: 600 }, provider: 'anthropic', model: 'claude-haiku-5-5' } },
-  { seq: 2, ts, type: 'step_started', data: { step: 'analyze', label: 'Analyzing the screenshot' } },
-  { seq: 3, ts, type: 'llm_call', data: call('analyze', 0.002) },
-  { seq: 4, ts, type: 'analysis', data: { analysis: { page_type: 'pricing' } } },
-  { seq: 5, ts, type: 'step_finished', data: { step: 'analyze', duration_ms: 1200, summary: '3 sections' } },
-  { seq: 6, ts, type: 'step_started', data: { step: 'generate', label: 'Generating' } },
-  { seq: 7, ts, type: 'code_delta', data: { text: 'export default ' } },
-  { seq: 8, ts, type: 'code_delta', data: { text: 'function App() {}' } },
-  { seq: 9, ts, type: 'llm_call', data: call('generate', 0.003) },
-  { seq: 10, ts, type: 'file_updated', data: { path: 'App.tsx', content: 'export default function App() {}\n' } },
-]
+let seq = 0
+const ev = (type: RunEvent['type'], data: unknown) => ({ seq: ++seq, ts, type, data }) as RunEvent
+
+function loopEvents(): RunEvent[] {
+  seq = 0
+  return [
+    ev('run_started', {
+      viewport: { width: 800, height: 600 },
+      provider: 'anthropic',
+      model: 'claude-haiku-5-5',
+      limits: { max_iterations: 4, target_score: 0.9 },
+    }),
+    ev('step_started', { step: 'analyze', label: 'Analyzing', iteration: null }),
+    ev('llm_call', call('analyze', 0.002)),
+    ev('analysis', { analysis: { page_type: 'pricing' } }),
+    ev('step_finished', { step: 'analyze', iteration: null, duration_ms: 1200, summary: '3 sections' }),
+    // Iteration 0: generate → render → evaluate
+    ev('iteration_started', { iteration: 0, kind: 'generate' }),
+    ev('step_started', { step: 'generate', label: 'Generating', iteration: 0 }),
+    ev('code_delta', { text: 'export default ' }),
+    ev('code_delta', { text: 'function App() {}' }),
+    ev('llm_call', call('generate', 0.003)),
+    ev('file_updated', { path: 'App.tsx', content: 'v0', iteration: 0 }),
+    ev('step_finished', { step: 'generate', iteration: 0, duration_ms: 900, summary: '1 line' }),
+    ev('step_started', { step: 'render', label: 'Rendering', iteration: 0 }),
+    ev('render_done', render(0)),
+    ev('step_finished', { step: 'render', iteration: 0, duration_ms: 300, summary: 'rendered' }),
+    ev('step_started', { step: 'evaluate', label: 'Comparing', iteration: 0 }),
+    ev('llm_call', call('critique', 0.001)),
+    ev('scored', scoreData(0, 0.7)),
+    ev('step_finished', { step: 'evaluate', iteration: 0, duration_ms: 400, summary: 'score 70%' }),
+    ev('iteration_finished', {
+      iteration: 0, decision: 'first', score: 0.7, best_iteration: 0, best_score: 0.7,
+      reverted: false, next: 'patch', stop_reason: null,
+    }),
+    // Iteration 1: patch → render → evaluate, worse → reverted
+    ev('iteration_started', { iteration: 1, kind: 'patch', issues: ['Cards too wide'] }),
+    ev('step_started', { step: 'patch', label: 'Fixing 1 issue', iteration: 1 }),
+    ev('llm_call', call('patch', 0.004)),
+    ev('patch_applied', { iteration: 1, applied: ['Cards too wide'], failed: [] }),
+    ev('file_updated', { path: 'App.tsx', content: 'v1', iteration: 1 }),
+    ev('step_finished', { step: 'patch', iteration: 1, duration_ms: 500, summary: '1 of 1' }),
+    ev('step_started', { step: 'render', label: 'Rendering', iteration: 1 }),
+    ev('render_done', render(1)),
+    ev('scored', scoreData(1, 0.6)),
+    ev('iteration_finished', {
+      iteration: 1, decision: 'regressed', score: 0.6, best_iteration: 0, best_score: 0.7,
+      reverted: true, next: 'finalize', stop_reason: 'Used all 2 iterations.',
+    }),
+    ev('file_updated', { path: 'App.tsx', content: 'v0', iteration: 0 }), // the revert
+  ]
+}
 
 const apply = (list: RunEvent[], state = initialRunState('run1')) => list.reduce(reduceRun, state)
 
 describe('reduceRun', () => {
-  it('tracks steps, streamed code, files and cost', () => {
-    const state = apply(events)
-    expect(state.viewport).toEqual({ width: 800, height: 600 })
-    expect(state.steps.analyze).toMatchObject({ status: 'done', durationMs: 1200, costUsd: 0.002 })
-    expect(state.steps.generate.status).toBe('running')
+  it('builds one timeline entry per iteration', () => {
+    const state = apply(loopEvents())
+    expect(state.limits).toEqual({ max_iterations: 4, target_score: 0.9 })
+    expect(state.steps.analyze).toMatchObject({ status: 'done', costUsd: 0.002 })
+    expect(state.iterations).toHaveLength(2)
+
+    const [first, second] = state.iterations
+    expect(first.steps.map((s) => s.id)).toEqual(['generate', 'render', 'evaluate'])
+    expect(first.steps.find((s) => s.id === 'evaluate')?.costUsd).toBe(0.001) // critique call
+    expect(first).toMatchObject({ decision: 'first', status: 'done', files: { 'App.tsx': 'v0' } })
+    expect(first.score?.score).toBe(0.7)
+
+    expect(second).toMatchObject({ kind: 'patch', targets: ['Cards too wide'], decision: 'regressed', reverted: true })
+    expect(second.files).toEqual({ 'App.tsx': 'v1' }) // the revert doesn't rewrite iteration 1
+    expect(second.patch?.applied).toEqual(['Cards too wide'])
+
+    expect(state.files['App.tsx']).toBe('v0') // working files went back to the best version
+    expect(state.bestIteration).toBe(0)
+    expect(state.stopReason).toBe('Used all 2 iterations.')
     expect(state.streamingCode).toBe('export default function App() {}')
-    expect(state.files['App.tsx']).toContain('export default')
-    expect(state.totalCostUsd).toBeCloseTo(0.005)
-    expect(state.analysis).toEqual({ page_type: 'pricing' })
+    expect(state.totalCostUsd).toBeCloseTo(0.01)
   })
 
   it('ignores duplicate events after a reconnect', () => {
+    const events = loopEvents()
     const once = apply(events)
-    const twice = apply(events.slice(5), once)
-    expect(twice).toBe(once)
+    expect(apply(events.slice(5), once)).toBe(once)
   })
 
   it('marks the failing step and the final status', () => {
+    const events = loopEvents().slice(0, 2)
     const state = apply([
-      ...events.slice(0, 2),
+      ...events,
       { seq: 3, ts, type: 'error', data: { step: 'analyze', kind: 'refusal', message: 'declined' } },
       { seq: 4, ts, type: 'run_finished', data: { status: 'failed', total_cost_usd: 0.001, duration_ms: 900 } },
     ])
     expect(state.steps.analyze.status).toBe('failed')
     expect(state.error?.message).toBe('declined')
     expect(state.status).toBe('failed')
-    expect(state.totalCostUsd).toBe(0.001)
   })
 
-  it('keeps the latest score and marks the evaluate step', () => {
-    const scored: RunEvent = {
-      seq: 13,
-      ts,
-      type: 'scored',
-      data: {
-        score: 0.76,
-        pixel_score: 0.89,
-        ssim: 0.73,
-        critique_score: null,
-        weights: { ssim: 0.667, pixel: 0.333 },
-        regions: [{ x: 0, y: 0, width: 80, height: 80, pixel_mismatch: 0.3, ssim: 0.5, severity: 'high' }],
-        size_mismatch: null,
-      },
-    }
-    const state = apply([
-      ...events,
-      { seq: 11, ts, type: 'step_finished', data: { step: 'generate', duration_ms: 10, summary: '1 file' } },
-      { seq: 12, ts, type: 'step_started', data: { step: 'evaluate', label: 'Comparing' } },
-      scored,
-      { seq: 14, ts, type: 'step_finished', data: { step: 'evaluate', duration_ms: 120, summary: 'score 76%' } },
-    ])
-    expect(state.score).toMatchObject({ score: 0.76, seq: 13 })
-    expect(state.score?.regions).toHaveLength(1)
-    expect(state.steps.evaluate.status).toBe('done')
+  it('shows the latest rendered iteration while running and the best one when done', () => {
+    const running = apply(loopEvents())
+    expect(defaultIteration(running)).toBe(1)
+    const done = reduceRun(running, {
+      seq: 999, ts, type: 'run_finished',
+      data: { status: 'succeeded', total_cost_usd: 0.01, duration_ms: 5000, best_iteration: 0, score: 0.7 },
+    })
+    expect(defaultIteration(done)).toBe(0)
   })
 })

@@ -1,9 +1,11 @@
 // Mirrors backend/app/runs/models.py (RunEvent) and backend/app/llm/base.py (LLMCall).
-// Phase 3 replaces these hand-written types with ones generated from the OpenAPI schema.
+// Hand-written for now; could be generated from the OpenAPI schema later (Phase 10).
 
 export type Viewport = { width: number; height: number }
-export type StepId = 'analyze' | 'generate' | 'render' | 'evaluate'
+export type StepId = 'analyze' | 'generate' | 'render' | 'repair' | 'evaluate' | 'patch' | 'finalize'
 export type RunStatus = 'running' | 'succeeded' | 'completed_with_errors' | 'failed'
+export type IterationKind = 'generate' | 'patch'
+export type Decision = 'first' | 'improved' | 'regressed' | 'broken' | 'no_change'
 
 export type LLMCall = {
   step: string
@@ -30,43 +32,101 @@ export type DiffRegion = {
   severity: 'high' | 'medium' | 'low'
 }
 
+/** A problem found by the LLM visual critique. `region` is in fractions (0–1) of the image. */
+export type CritiqueIssue = {
+  title: string
+  category: string
+  severity: 'high' | 'medium' | 'low'
+  region: { x: number; y: number; width: number; height: number }
+  observed: string
+  expected: string
+  fix: string
+}
+
 export type ScoreData = {
+  iteration: number
   score: number
   pixel_score: number
   ssim: number
   critique_score: number | null
   weights: Record<string, number>
+  summary?: string
+  issues: CritiqueIssue[]
   regions: DiffRegion[]
   size_mismatch: { original: [number, number]; render: [number, number] } | null
 }
 
 export type BuildError = { message: string; file?: string | null; line?: number | null }
 
+export type RenderInfo = {
+  iteration: number
+  ok: boolean
+  has_screenshot: boolean
+  build_errors: BuildError[]
+  console_errors: string[]
+  timings: Record<string, number | null>
+}
+
+export type IterationFinished = {
+  iteration: number
+  decision: Decision
+  score: number | null
+  best_iteration: number | null
+  best_score: number | null
+  reverted: boolean
+  next: 'patch' | 'finalize'
+  stop_reason: string | null
+}
+
 type EventOf<T extends string, D> = { seq: number; ts: string; type: T; data: D }
 
 export type RunEvent =
-  | EventOf<'run_started', { viewport: Viewport; provider: string; model: string }>
-  | EventOf<'step_started', { step: StepId; label: string }>
-  | EventOf<'step_finished', { step: StepId; duration_ms: number; summary: string }>
-  | EventOf<'llm_call', LLMCall>
-  | EventOf<'analysis', { analysis: Record<string, unknown> }>
-  | EventOf<'code_delta', { text: string }>
-  | EventOf<'file_updated', { path: string; content: string }>
   | EventOf<
-      'render_done',
+      'run_started',
       {
-        ok: boolean
-        has_screenshot: boolean
-        build_errors: BuildError[]
-        console_errors: string[]
-        timings: Record<string, number | null>
+        viewport: Viewport
+        provider: string
+        model: string
+        limits?: { max_iterations: number; target_score: number }
       }
     >
+  | EventOf<'step_started', { step: StepId; label: string; iteration?: number | null }>
+  | EventOf<
+      'step_finished',
+      { step: StepId; iteration?: number | null; duration_ms: number; summary: string }
+    >
+  | EventOf<'llm_call', LLMCall>
+  | EventOf<'analysis', { analysis: Record<string, unknown> }>
+  | EventOf<'iteration_started', { iteration: number; kind: IterationKind; issues?: string[] }>
+  | EventOf<'code_delta', { text: string }>
+  | EventOf<'file_updated', { path: string; content: string; iteration?: number }>
+  | EventOf<
+      'patch_applied',
+      { iteration: number; applied: string[]; failed: { reason: string; why: string }[] }
+    >
+  | EventOf<'render_done', RenderInfo>
   | EventOf<'scored', ScoreData>
+  | EventOf<'iteration_finished', IterationFinished>
+  | EventOf<
+      'finalized',
+      {
+        best_iteration: number | null
+        score: number | null
+        iterations: number
+        stop_reason: string | null
+      }
+    >
   | EventOf<'error', { step: StepId; kind: string; message: string }>
   | EventOf<
       'run_finished',
-      { status: RunStatus; total_cost_usd: number; score?: number | null; duration_ms: number }
+      {
+        status: RunStatus
+        total_cost_usd: number
+        score?: number | null
+        best_iteration?: number | null
+        stop_reason?: string | null
+        duration_ms: number
+      }
     >
 
 export type CreateRunResponse = { run_id: string; viewport: Viewport }
@@ -90,8 +150,11 @@ export const assetUrl = (runId: string, name: string, version?: number) =>
   `/api/runs/${runId}/assets/${name}${version ? `?v=${version}` : ''}`
 export const eventsUrl = (runId: string) => `/api/runs/${runId}/events`
 
-export async function fetchRenderHtml(runId: string): Promise<string> {
-  const res = await fetch(assetUrl(runId, 'render.html'))
+/** Path of a per-iteration asset, e.g. iterationAsset(2, 'diff.png'). */
+export const iterationAsset = (iteration: number, name: string) => `iterations/${iteration}/${name}`
+
+export async function fetchRenderHtml(runId: string, iteration: number): Promise<string> {
+  const res = await fetch(assetUrl(runId, iterationAsset(iteration, 'render.html')))
   if (!res.ok) throw new Error(`Could not load the render (HTTP ${res.status})`)
   return res.text()
 }

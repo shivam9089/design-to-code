@@ -5,10 +5,10 @@
 
 ## Current status
 
-- **Current phase:** Phase 2 ✅ done (diff and scoring). Phase 3 (LangGraph agent loop) is next.
+- **Current phase:** Phase 3 ✅ built (LangGraph agent loop); Postgres checkpointer verification waits on OrbStack. Phase 4 (RAG) is next.
 - **Next step:** see "Next up" below
 - **Blockers:**
-  - Docker is not installed (needed for Postgres from Phase 3, and to verify `docker compose up`). Install Docker Desktop or OrbStack.
+  - Docker is not installed. The user chose **OrbStack** (2026-12-02) and is installing it. Needed to verify the Postgres checkpointer test (currently skipped) and `docker compose up`, and for pgvector in Phase 4.
   - No `ANTHROPIC_API_KEY` (only needed later, for Claude benchmarks and demo recordings).
 
 ## Phase checklist
@@ -18,7 +18,7 @@
 | 0. Setup | ✅ done (Docker build unverified) |
 | 1. One-shot generation (+ LLM provider interface) | ✅ done (live on Gemini; Claude adapter not yet run live) |
 | 2. Diff and scoring | ✅ done |
-| 3. Agent loop (LangGraph) | ⬜ |
+| 3. Agent loop (LangGraph) | ✅ built (Postgres checkpointer unverified until OrbStack) |
 | 4. RAG (component docs) | ⬜ |
 | 5. Design systems + past generations | ⬜ |
 | 6. Human-in-the-loop | ⬜ |
@@ -69,6 +69,28 @@
 
 **Live Gemini result scored:** 78% combined. Region boxes can overlap where a group isn't rectangular; fine for now, revisit if the critique step gets confused.
 
+### Phase 3 tasks
+
+- [x] LangGraph graph (`backend/app/agent/graph.py`): analyze → generate → render → (repair ≤ 2 per iteration) → evaluate → decide → patch → … → finalize
+- [x] evaluate = pixel diff + SSIM + **LLM visual critique** (`Critique` schema: similarity + ranked issues with region, observed/expected, concrete fix); combined score 0.4 SSIM + 0.2 pixel + 0.4 critique
+- [x] decide: best-snapshot tracking, **regression revert**, stop on target (0.90) / max iterations (4) / stagnation (< 0.01 gain twice) / no untried issues / time / 85 % of cost cap
+- [x] patch: search/replace edits (`CodeEdits`) for the top 3 untried issues of the best iteration, original + best render as images; failed fixes are listed as "did not help"; `app/agent/edits.py` applies edits (exact, then whitespace-tolerant, never ambiguous)
+- [x] repair: build or runtime errors → edits; gives up when no edit applies
+- [x] Per-iteration artifacts `data/runs/<id>/iterations/<n>/` (files, render, html, diff, score) served at `/api/runs/{id}/assets/iterations/<n>/…`; top level = latest while running, best when done
+- [x] Failure mid-loop keeps the best version (`completed_with_errors`)
+- [x] Checkpointer (`app/agent/checkpoint.py`): `CHECKPOINTER=auto|postgres|memory`; auto uses Postgres when reachable; compose forces `postgres`; thread id = run id; `/api/health` reports it
+- [x] Settings: `MAX_ITERATIONS`, `TARGET_SCORE`, `MAX_RUN_SECONDS`, `CHECKPOINTER`; compose reads `POSTGRES_PASSWORD` from `.env`
+- [x] Gemini: in-stream "high demand" errors now map to `LLMUnavailableError` (fallback works for them); when every model is busy, wait 20 s and retry once
+- [x] UI: iteration timeline (score, decision chip, targeted issues, per-step status/time/cost), click to view any iteration in Preview/Overlay/Diff/Code, Diff tab lists critique issues and highlights their region on hover
+- [x] Tests: 65 backend (+1 Postgres test skipped without a database), 12 frontend
+- [x] Live run on Gemini free tier (`pricing.png`, run `9977907a…`): 3 iterations in 2.8 min, $0. Scores 85.0 % → 85.6 % (improved) → 85.0 % (regressed, reverted); stopped on "no real improvement"; best = iteration 1. A first attempt failed because both free models were overloaded, which led to the in-stream error mapping + busy retry.
+- [x] UI checked in Chrome with a scripted backend: timeline, "no change" iteration, stop reason, Diff tab critique list; no console errors
+- [ ] Verify the Postgres checkpointer test and `docker compose up` (after OrbStack)
+- [ ] Resume interrupted runs after a backend restart (needs Postgres; planned with HITL in Phase 6)
+- [ ] Benchmark "score improves across iterations on 3 sample screenshots" (only 1 sample design so far; more samples come with the Phase 7 benchmark)
+
+**Live loop observations (flash-lite):** the critique is generous (0.95–0.98 while SSIM is ~0.73) and missed the biggest problem (cards too wide, ~1040 px container). Because the critique is 40 % of the score, this flattens the curve. To revisit in Phase 7 (benchmark + prompt tuning): ask the critique to measure container widths and element positions explicitly, and compare against Claude.
+
 ## Decisions log
 
 | Date | Decision |
@@ -86,6 +108,9 @@
 | 2026-12-02 | Generated HTML is served as `text/plain` and previewed only in an iframe without `allow-same-origin` |
 | 2026-12-02 | No Anthropic key yet, and Claude Pro can't be used as an API key. Added a **Gemini adapter** for free development (`LLM_PROVIDER=gemini`, default `gemini-3.8-flash`, free tier). Claude stays the target for benchmarks and demo recordings. |
 | 2026-12-02 | Phase 2: SSIM is implemented in `renderer/src/diff.ts` (Gaussian window, per-pixel map) instead of `ssim.js`, because the per-pixel map is needed for per-region scores. |
+| 2026-12-02 | Deployment target: **decide later** (Phase 10). Keep everything container-ready and portable. Renderer needs Chromium (no serverless). |
+| 2026-12-02 | Local Docker: user installs **OrbStack**. Until then the checkpointer falls back to memory (`CHECKPOINTER=auto`). |
+| 2026-12-02 | Phase 3: patch = structured search/replace edits (not a full rewrite); 3 issues per patch; a failed patch marks its issues as tried. Graph state holds only plain data; images live in the run folder. |
 | 2026-12-02 | Gemini adapter uses the SDK's Interactions API (`client.aio.interactions.create`, google-genai 3.6.1), the API Google's docs now use. Free-tier calls are costed at $0; Google may use free-tier content, so only sample designs go there. |
 
 ## Session log
@@ -107,5 +132,11 @@
 
 - Phase 2 built: `/diff`, scoring, evaluate step, Overlay and Diff tabs (76 tests total: 47 backend, 18 renderer, 11 frontend).
 
+### 2026-12-02: Session 1 (continued, Phase 3)
+- Asked the user: deployment target → decide later; local Docker → user installs OrbStack.
+- Built the LangGraph loop, checkpointer selection, per-iteration artifacts, iteration timeline UI.
+- Live Gemini run: loop works end to end (see Phase 3 notes). Tests: 65 backend (+1 skipped), 18 renderer, 12 frontend.
+
 ## Next up
-1. Phase 3: LangGraph agent loop (evaluate → LLM visual critique with region boxes → patch → re-render, stop on score target / max iterations / budget), iteration timeline in the UI. Postgres checkpointer needs Docker (blocker); fall back to the SQLite or in-memory checkpointer until Docker is installed.
+1. When OrbStack is installed: `docker compose up -d postgres`, run `uv run pytest` (the Postgres checkpointer test runs), then `docker compose up --build` for the whole stack.
+2. Phase 4: RAG (pgvector schema, ingestion CLI for component docs, hybrid search + RRF + rerank, `retrieve` node, retrieved-context drawer).

@@ -16,7 +16,14 @@ from tests.fakes import FakeProvider, FakeRenderer, make_call, png_bytes
 
 @pytest.fixture
 def settings(tmp_path) -> Settings:
-    return Settings(_env_file=None, anthropic_api_key=SecretStr("sk-test"), data_dir=tmp_path)
+    return Settings(
+        _env_file=None,
+        llm_provider="anthropic",
+        anthropic_api_key=SecretStr("sk-test"),
+        data_dir=tmp_path,
+        max_iterations=4,
+        target_score=0.9,
+    )
 
 
 def build_app(settings: Settings, provider: FakeProvider, renderer: FakeRenderer):
@@ -61,9 +68,18 @@ async def test_run_happy_path_streams_steps_and_saves_outputs(settings):
     types = event_types(app, run_id)
     assert types[0] == "run_started"
     assert types[-1] == "run_finished"
-    for expected in ["analysis", "code_delta", "file_updated", "render_done", "llm_call"]:
+    for expected in [
+        "analysis",
+        "code_delta",
+        "file_updated",
+        "render_done",
+        "llm_call",
+        "scored",
+        "iteration_finished",
+        "finalized",
+    ]:
         assert expected in types
-    assert provider.calls == ["analyze", "generate"]
+    assert provider.calls[:3] == ["analyze", "generate", "critique"]
 
     files, viewport = renderer.requests[0]
     assert files["App.tsx"].startswith("export default function App()")
@@ -74,7 +90,7 @@ async def test_run_happy_path_streams_steps_and_saves_outputs(settings):
     ) as client:
         snap = (await client.get(f"/api/runs/{run_id}")).json()
         assert snap["run"]["status"] == "succeeded"
-        assert snap["run"]["total_cost_usd"] == pytest.approx(0.02)
+        assert snap["run"]["total_cost_usd"] == pytest.approx(0.01 * len(provider.calls))
         assert snap["files"]["App.tsx"].startswith("export default")
         assert set(snap["assets"]) >= {"original.png", "reference.png", "render.png", "render.html"}
 
@@ -152,9 +168,8 @@ async def test_render_is_scored_against_the_reference(settings):
     assert render == app.state.store.load_bytes(run_id, "render.png")
 
     scored = [e for e in app.state.bus.history(run_id) if e.type == "scored"]
-    assert len(scored) == 1
     data = scored[0].data
-    # No critique yet: SSIM 2/3, pixel 1/3 → 0.75 * 2/3 + 0.9 / 3 = 0.8
+    # 0.4 × SSIM 0.75 + 0.2 × pixel 0.9 + 0.4 × critique 0.8 = 0.8
     assert data["score"] == pytest.approx(0.8, abs=1e-3)
     assert data["regions"][0]["severity"] == "high"
 
@@ -175,7 +190,7 @@ async def test_diff_failure_keeps_the_render(settings):
     await wait_for_tasks(app)
 
     record = app.state.store.load_record(run_id)
-    assert record.status == "completed_with_errors"
+    assert record.status == "failed"  # nothing could be scored
     assert record.score is None
     assert app.state.store.asset_path(run_id, "render.png") is not None
     errors = [e.data for e in app.state.bus.history(run_id) if e.type == "error"]

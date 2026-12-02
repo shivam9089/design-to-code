@@ -7,14 +7,14 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sse_starlette.sse import EventSourceResponse
 
-from app.agent.pipeline import RunContext, run_pipeline
+from app.agent.pipeline import LoopLimits, RunContext, run_pipeline
 from app.api.deps import ProviderFactory, get_bus, get_provider_factory, get_renderer, get_store
 from app.core.config import Settings, get_settings
 from app.images import MAX_UPLOAD_BYTES, ImageValidationError, Viewport, normalize_upload
 from app.renderer_client import RendererClient
 from app.runs.events import EventBus
 from app.runs.models import RunRecord
-from app.runs.store import PUBLIC_ASSETS, RunNotFoundError, RunStore
+from app.runs.store import PUBLIC_ASSETS, RunNotFoundError, RunStore, asset_media_type
 
 router = APIRouter()
 
@@ -91,6 +91,10 @@ async def create_run(
             "viewport": normalized.viewport.model_dump(),
             "provider": provider.name,
             "model": provider.model,
+            "limits": {
+                "max_iterations": settings.max_iterations,
+                "target_score": settings.target_score,
+            },
         },
     )
     ctx = RunContext(
@@ -102,6 +106,13 @@ async def create_run(
         llm_image=normalized.llm_png,
         viewport=normalized.viewport,
         max_cost_usd=settings.max_run_cost_usd,
+        limits=LoopLimits(
+            max_iterations=settings.max_iterations,
+            target_score=settings.target_score,
+            max_seconds=settings.max_run_seconds,
+            max_cost_usd=settings.max_run_cost_usd,
+        ),
+        checkpointer=getattr(request.app.state, "checkpointer", None),
     )
     task = asyncio.create_task(run_pipeline(ctx), name=f"run-{run_id}")
     tasks: set[asyncio.Task] = request.app.state.tasks
@@ -143,7 +154,7 @@ async def stream_events(
     return EventSourceResponse(events())
 
 
-@router.get("/runs/{run_id}/assets/{name}")
+@router.get("/runs/{run_id}/assets/{name:path}")
 async def get_asset(
     run_id: str, name: str, store: Annotated[RunStore, Depends(get_store)]
 ) -> FileResponse:
@@ -153,6 +164,6 @@ async def get_asset(
         raise HTTPException(status_code=404, detail="Asset not found.")
     return FileResponse(
         path,
-        media_type=PUBLIC_ASSETS[name],
+        media_type=asset_media_type(name),
         headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"},
     )

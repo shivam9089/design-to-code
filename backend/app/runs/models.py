@@ -20,7 +20,11 @@ EventType = Literal[
     "code_delta",  # {text}
     "file_updated",  # {path, content}
     "render_done",  # {ok, build_errors, console_errors, timings}
-    "scored",  # {score, pixel_score, ssim, regions, size_mismatch, weights}
+    "iteration_started",  # {iteration, kind: generate|patch, issues?}
+    "patch_applied",  # {iteration, applied[], failed[]}
+    "scored",  # {iteration, score, ssim, pixel_score, critique_score, issues, regions, ...}
+    "iteration_finished",  # {iteration, decision, score, best_iteration, best_score, next, ...}
+    "finalized",  # {best_iteration, score, iterations, stop_reason}
     "error",  # {step, kind, message}
     "run_finished",  # {status, total_cost_usd, duration_ms}
 ]
@@ -48,5 +52,8 @@ class RunRecord(BaseModel):
     created_at: datetime = Field(default_factory=now)
     finished_at: datetime | None = None
     total_cost_usd: float = 0.0
-    score: float | None = None  # combined similarity of the final render, 0..1
+    score: float | None = None  # combined similarity of the best iteration, 0..1
+    best_iteration: int | None = None
+    iterations: int = 0
+    stop_reason: str | None = None
     error: str | None = None

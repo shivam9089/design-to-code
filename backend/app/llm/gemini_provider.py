@@ -7,6 +7,7 @@ Notes:
 - Free tier: $0, rate-limited, and Google may use the content to improve its products.
 """
 
+import asyncio
 import base64
 import copy
 import logging
@@ -49,6 +50,30 @@ _SDK_CONNECTION_ERRORS = (interactions_errors.APIConnectionError,)
 # since Gemini limits are per project).
 MODEL_COOLDOWN_SECONDS = 300
 _cooldown_until: dict[str, float] = {}
+
+# When every candidate model is busy, wait and try the list once more (free-tier demand spikes
+# are usually short). Only applies while nothing has been streamed.
+BUSY_RETRY_DELAY_SECONDS = 20.0
+BUSY_RETRIES = 1
+
+# Error codes in a stream "error" event that mean "try later" rather than "bad request".
+_UNAVAILABLE_CODES = {"unavailable", "internal", "503", "500", "deadline_exceeded", "504"}
+_RATE_LIMIT_CODES = {"resource_exhausted", "429"}
+_BUSY_HINTS = ("high demand", "overloaded", "try again later")
+
+
+def stream_error(model: str, code: str | None, message: str | None) -> LLMError:
+    """Maps an in-stream error event to the same typed errors as HTTP errors."""
+    code_l = (code or "").lower()
+    text = message or "unknown error"
+    if code_l in _RATE_LIMIT_CODES:
+        return LLMRateLimitError(f"Gemini rate limit reached for {model}: {text}")
+    if code_l in _UNAVAILABLE_CODES or any(h in text.lower() for h in _BUSY_HINTS):
+        return LLMUnavailableError(
+            f"Gemini {model} is busy or unavailable right now. Try again in a few minutes."
+        )
+    return LLMError(f"Gemini error: {text}")
+
 
 # Keep the SDK's own retries short, so a fallback model gets a chance quickly.
 _RETRY = genai_types.HttpRetryOptions(attempts=2, initial_delay=2.0, max_delay=8.0)
@@ -102,8 +127,10 @@ class GeminiProvider:
         tier: Literal["free", "paid"] = "free",
         fallback_models: Sequence[str] = (),
         client: genai.Client | None = None,
+        busy_retry_delay: float | None = None,  # None → BUSY_RETRY_DELAY_SECONDS
     ):
         self.model = model
+        self._busy_retry_delay = busy_retry_delay
         self.tier = tier
         self.fallback_models = [m for m in fallback_models if m and m != model]
         self._client = client or genai.Client(
@@ -166,13 +193,35 @@ class GeminiProvider:
         self, step: str, request: dict[str, Any], on_text: OnText | None = None
     ) -> tuple[str, LLMCall]:
         """Runs the request, moving to a fallback model if the current one is overloaded or
-        rate-limited, but only while no output has been streamed yet."""
+        rate-limited, but only while no output has been streamed yet. If every model is busy,
+        waits and tries them all once more."""
         candidates = [self.model, *self.fallback_models]
         # Skip models that recently failed (they'd waste time on retries), but always keep the
         # last candidate so there is something to try.
         now = time.monotonic()
         models = [m for m in candidates[:-1] if _cooldown_until.get(m, 0) <= now]
         models.append(candidates[-1])
+        for attempt in range(BUSY_RETRIES + 1):
+            try:
+                return await self._run_models(step, request, models, on_text)
+            except (LLMUnavailableError, LLMRateLimitError) as e:
+                if attempt == BUSY_RETRIES or getattr(e, "streamed", False):
+                    raise
+                delay = self._busy_retry_delay
+                if delay is None:
+                    delay = BUSY_RETRY_DELAY_SECONDS
+                log.warning("All Gemini models busy; retrying in %.0f s", delay)
+                await asyncio.sleep(delay)
+                models = candidates  # after waiting, give every model another chance
+        raise AssertionError("unreachable")
+
+    async def _run_models(
+        self,
+        step: str,
+        request: dict[str, Any],
+        models: list[str],
+        on_text: OnText | None,
+    ) -> tuple[str, LLMCall]:
         for i, model in enumerate(models):
             # Thinking levels differ per model, so recompute them for each attempt.
             config = {
@@ -193,7 +242,10 @@ class GeminiProvider:
                 return await self._run_once(step, model, attempt, tracking)
             except (LLMUnavailableError, LLMRateLimitError) as e:
                 _cooldown_until[model] = time.monotonic() + MODEL_COOLDOWN_SECONDS
-                if streamed or i == len(models) - 1:
+                if streamed:
+                    e.streamed = True  # type: ignore[attr-defined] - retrying would duplicate text
+                    raise
+                if i == len(models) - 1:
                     raise
                 log.warning(
                     "Gemini %s unavailable (%s); falling back to %s", model, e, models[i + 1]
@@ -231,8 +283,10 @@ class GeminiProvider:
                     )
                     status, interaction_id = interaction.status, interaction.id
                 elif kind == "error":
-                    message = getattr(event.error, "message", None) or "unknown error"
-                    raise LLMError(f"Gemini error: {message}")
+                    error = getattr(event, "error", None)
+                    raise stream_error(
+                        model, getattr(error, "code", None), getattr(error, "message", None)
+                    )
         except _SDK_HTTP_ERRORS as e:
             status_code = getattr(e, "status_code", None)
             detail = getattr(e, "message", None) or str(e)

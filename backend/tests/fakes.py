@@ -6,10 +6,26 @@ from collections.abc import Sequence
 
 from PIL import Image
 
-from app.agent.schemas import BBox, ColorToken, LayoutAnalysis, Section, TypographyToken
+from app.agent.schemas import (
+    BBox,
+    CodeEdit,
+    CodeEdits,
+    ColorToken,
+    Critique,
+    CritiqueIssue,
+    LayoutAnalysis,
+    Section,
+    TypographyToken,
+)
 from app.images import Viewport
 from app.llm.base import Effort, LLMCall, LLMImage, OnText, T, Usage
-from app.renderer_client import DiffRegion, DiffResult, RendererError, RenderResult
+from app.renderer_client import (
+    BuildError,
+    DiffRegion,
+    DiffResult,
+    RendererError,
+    RenderResult,
+)
 
 GENERATED_ANSWER = """```tsx
 export default function App() {
@@ -51,6 +67,32 @@ def sample_analysis() -> LayoutAnalysis:
     )
 
 
+def critique(similarity: float, n_issues: int = 3, tag: str = "") -> Critique:
+    return Critique(
+        similarity=similarity,
+        summary="Close, with spacing differences",
+        issues=[
+            CritiqueIssue(
+                title=f"Issue {i + 1}{tag}",
+                category="spacing",
+                severity="high" if i == 0 else "medium",
+                region=BBox(x=0.1 * i, y=0.1, width=0.2, height=0.2),
+                observed="cards are 400px wide",
+                expected="cards are 320px wide",
+                fix="use w-[320px]",
+            )
+            for i in range(n_issues)
+        ],
+    )
+
+
+def tweak_edit(n: int) -> CodeEdits:
+    """An edit that applies to GENERATED_ANSWER and to every earlier tweak of it."""
+    return CodeEdits(
+        edits=[CodeEdit(find="Pricing</div>", replace=f"Pricing</div>{{/* p{n} */}}", reason="x")]
+    )
+
+
 def make_call(step: str, cost: float = 0.01) -> LLMCall:
     return LLMCall(
         step=step,
@@ -64,13 +106,42 @@ def make_call(step: str, cost: float = 0.01) -> LLMCall:
 
 
 class FakeProvider:
+    """Answers by step. `critiques` and `patches` are consumed in order (the last one repeats);
+    `errors` maps a step name to an exception raised on its N-th call (1-based) or every call."""
+
     name = "fake"
     model = "fake-model"
 
-    def __init__(self, answer: str = GENERATED_ANSWER, structured_error: Exception | None = None):
+    def __init__(
+        self,
+        answer: str = GENERATED_ANSWER,
+        structured_error: Exception | None = None,
+        critiques: Sequence[float | Critique] = (0.8,),
+        patches: Sequence[CodeEdits] | None = None,
+        repairs: Sequence[CodeEdits] | None = None,
+        errors: dict[str, tuple[int | None, Exception]] | None = None,
+    ):
         self.answer = answer
         self.structured_error = structured_error
+        self.critiques = list(critiques)
+        self.patches = list(patches) if patches is not None else None
+        self.repairs = list(repairs) if repairs is not None else None
+        self.errors = errors or {}
         self.calls: list[str] = []
+        self.prompts: dict[str, list[str]] = {}
+
+    def _count(self, step: str) -> int:
+        return self.calls.count(step)
+
+    def _maybe_fail(self, step: str) -> None:
+        if step in self.errors:
+            nth, error = self.errors[step]
+            if nth is None or nth == self._count(step):
+                raise error
+
+    @staticmethod
+    def _pick(items: list, i: int):  # noqa: ANN205
+        return items[min(i, len(items) - 1)]
 
     async def generate_structured(
         self,
@@ -83,9 +154,23 @@ class FakeProvider:
         effort: Effort = "high",
     ) -> tuple[T, LLMCall]:
         self.calls.append(step)
+        self.prompts.setdefault(step, []).append(prompt)
         if self.structured_error:
             raise self.structured_error
-        return schema.model_validate(sample_analysis().model_dump()), make_call(step)
+        self._maybe_fail(step)
+        n = self._count(step)
+        if schema is LayoutAnalysis:
+            result = sample_analysis()
+        elif schema is Critique:
+            c = self._pick(self.critiques, n - 1)
+            result = c if isinstance(c, Critique) else critique(c)
+        elif schema is CodeEdits and step == "patch":
+            result = self._pick(self.patches, n - 1) if self.patches else tweak_edit(n)
+        elif schema is CodeEdits:
+            result = self._pick(self.repairs, n - 1) if self.repairs else tweak_edit(100 + n)
+        else:
+            raise AssertionError(f"unexpected schema {schema}")
+        return schema.model_validate(result.model_dump()), make_call(step)
 
     async def stream_text(
         self,
@@ -98,6 +183,7 @@ class FakeProvider:
         on_text: OnText | None = None,
     ) -> tuple[str, LLMCall]:
         self.calls.append(step)
+        self._maybe_fail(step)
         if on_text:
             for i in range(0, len(self.answer), 20):
                 await on_text(self.answer[i : i + 20])
@@ -105,21 +191,55 @@ class FakeProvider:
 
 
 class FakeRenderer:
-    def __init__(self, ok: bool = True, diff_error: bool = False):
-        self.ok = ok
+    """`renders` scripts each render: "ok", "runtime" (screenshot + console error) or "build"
+    (no screenshot). `scores` scripts each diff as (ssim, pixel_score). The last entry repeats."""
+
+    def __init__(
+        self,
+        ok: bool = True,
+        diff_error: bool = False,
+        renders: Sequence[str] | None = None,
+        scores: Sequence[tuple[float, float]] = ((0.75, 0.9),),
+    ):
+        self.renders = list(renders) if renders else ["ok" if ok else "runtime"]
+        self.scores = list(scores)
         self.diff_error = diff_error
         self.requests: list[tuple[dict[str, str], Viewport]] = []
         self.diff_requests: list[tuple[bytes, bytes]] = []
+
+    async def render(self, files: dict[str, str], viewport: Viewport) -> RenderResult:
+        self.requests.append((files, viewport))
+        kind = self.renders[min(len(self.requests) - 1, len(self.renders) - 1)]
+        if kind == "build":
+            return RenderResult(
+                ok=False,
+                html=None,
+                screenshot_png_b64=None,
+                build_errors=[BuildError(message="Unexpected token", file="App.tsx", line=2)],
+                console_errors=[],
+                timings={"bundle_ms": 1, "render_ms": None},
+            )
+        return RenderResult(
+            ok=kind == "ok",
+            html="<!doctype html><div id='root'></div>",
+            screenshot_png_b64=base64.b64encode(
+                png_bytes(viewport.width, viewport.height)
+            ).decode(),
+            build_errors=[],
+            console_errors=[] if kind == "ok" else ["Uncaught: boom"],
+            timings={"bundle_ms": 1, "render_ms": 2},
+        )
 
     async def diff(self, original_png: bytes, render_png: bytes) -> DiffResult:
         self.diff_requests.append((original_png, render_png))
         if self.diff_error:
             raise RendererError("Render service returned HTTP 500 for /diff.")
+        ssim, pixel = self.scores[min(len(self.diff_requests) - 1, len(self.scores) - 1)]
         return DiffResult(
             width=400,
             height=300,
-            pixel_score=0.9,
-            ssim=0.75,
+            pixel_score=pixel,
+            ssim=ssim,
             diff_pixels=12000,
             heatmap_png_b64=base64.b64encode(png_bytes(400, 300, "red")).decode(),
             regions=[
@@ -128,17 +248,4 @@ class FakeRenderer:
                 )
             ],
             timings={"diff_ms": 3},
-        )
-
-    async def render(self, files: dict[str, str], viewport: Viewport) -> RenderResult:
-        self.requests.append((files, viewport))
-        return RenderResult(
-            ok=self.ok,
-            html="<!doctype html><div id='root'></div>",
-            screenshot_png_b64=base64.b64encode(
-                png_bytes(viewport.width, viewport.height)
-            ).decode(),
-            build_errors=[],
-            console_errors=[] if self.ok else ["Uncaught: boom"],
-            timings={"bundle_ms": 1, "render_ms": 2},
         )

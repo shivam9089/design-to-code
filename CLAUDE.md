@@ -22,9 +22,9 @@ A screenshot → React/Tailwind code agent. Python (FastAPI + LangGraph) backend
 
 ## Where things are
 - Diff and regions: `renderer/src/diff.ts`; combined score: `backend/app/agent/scoring.py`
-- Pipeline (analyze → generate → render → evaluate): `backend/app/agent/pipeline.py`; prompts: `backend/app/agent/prompts/*.v1.md`
+- Agent loop (LangGraph): `backend/app/agent/graph.py` (nodes, routing, stop rules); `pipeline.py` runs it; `context.py` per-run deps; `checkpoint.py` Postgres/memory checkpointer; `edits.py` applies search/replace edits; prompts: `backend/app/agent/prompts/*.v1.md`
 - Claude adapter: `backend/app/llm/anthropic_provider.py`; prices: `backend/app/llm/pricing.py`
-- Run data on disk: `data/runs/<run_id>/` (images, `analysis.json`, `files.json`, `events.jsonl`, `llm_calls.jsonl`), gitignored
+- Run data on disk: `data/runs/<run_id>/` (images, `analysis.json`, `files.json`, `events.jsonl`, `llm_calls.jsonl`, `iterations/<n>/`), gitignored
 - Backend tests use fakes from `backend/tests/fakes.py`; they never call the real API
 
 ## Rules
