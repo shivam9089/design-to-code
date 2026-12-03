@@ -2,7 +2,15 @@
 // Hand-written for now; could be generated from the OpenAPI schema later (Phase 10).
 
 export type Viewport = { width: number; height: number }
-export type StepId = 'analyze' | 'generate' | 'render' | 'repair' | 'evaluate' | 'patch' | 'finalize'
+export type StepId =
+  | 'analyze'
+  | 'retrieve'
+  | 'generate'
+  | 'render'
+  | 'repair'
+  | 'evaluate'
+  | 'patch'
+  | 'finalize'
 export type RunStatus = 'running' | 'succeeded' | 'completed_with_errors' | 'failed'
 export type IterationKind = 'generate' | 'patch'
 export type Decision = 'first' | 'improved' | 'regressed' | 'broken' | 'no_change'
@@ -56,6 +64,26 @@ export type ScoreData = {
   size_mismatch: { original: [number, number]; render: [number, number] } | null
 }
 
+/** One search hit (a chunk of the component docs or an icon). `ranks` are 1-based ranks per
+ * retriever: vector, text, and the fused list the reranker started from. */
+export type RetrievalHit = {
+  id: string
+  component: string
+  section: string
+  score: number
+  ranks: Partial<Record<'vector' | 'text' | 'fused', number>>
+}
+
+export type Retrieved = {
+  mode: string
+  queries: { query: string; kind: 'component' | 'icon'; hits: RetrievalHit[] }[]
+  components: { name: string; score: number; queries: string[] }[]
+  icons: { query: string; names: string[] }[]
+  context: string
+  chars: number
+  ms: number
+}
+
 export type BuildError = { message: string; file?: string | null; line?: number | null }
 
 export type RenderInfo = {
@@ -97,6 +125,7 @@ export type RunEvent =
     >
   | EventOf<'llm_call', LLMCall>
   | EventOf<'analysis', { analysis: Record<string, unknown> }>
+  | EventOf<'retrieved', { retrieved: Retrieved | null }>
   | EventOf<'iteration_started', { iteration: number; kind: IterationKind; issues?: string[] }>
   | EventOf<'code_delta', { text: string }>
   | EventOf<'file_updated', { path: string; content: string; iteration?: number }>

@@ -28,6 +28,23 @@ describe("POST /render", () => {
     expect(body.html).toContain('<div id="root">');
   }, 30_000);
 
+  it("applies the shadcn theme to vendored components", async () => {
+    const { body } = await render({
+      "App.tsx": `import { Button } from "@/components/ui/button";
+        export default function App() {
+          return <div className="p-0"><Button className="h-[200px] w-[300px]">Go</Button></div>
+        }`,
+    });
+    expect(body.ok).toBe(true);
+    const sharp = (await import("sharp")).default;
+    const { data, info } = await sharp(Buffer.from(body.screenshot_png_b64!, "base64"))
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    // A pixel inside the button, away from its text: the theme's primary color (near-black).
+    const i = (100 * info.width + 20) * info.channels;
+    expect(Math.max(data[i]!, data[i + 1]!, data[i + 2]!)).toBeLessThan(60);
+  }, 30_000);
+
   it("returns build errors as data instead of failing", async () => {
     const { status, body } = await render({ "App.tsx": "export default function App() { return <div> }" });
     expect(status).toBe(200);

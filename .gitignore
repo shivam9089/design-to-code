@@ -20,6 +20,8 @@ coverage/
 
 # Runtime data
 data/runs/
+# Downloaded embedding / reranker models (fastembed cache)
+data/models/
 data/recordings/*/
 !data/recordings/.gitkeep
 

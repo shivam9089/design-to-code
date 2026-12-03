@@ -63,6 +63,7 @@ def sample_analysis() -> LayoutAnalysis:
             )
         ],
         spacing_and_shape="8px rhythm, rounded-lg cards",
+        icons=["check mark"],
         ambiguities=[],
     )
 
@@ -183,6 +184,7 @@ class FakeProvider:
         on_text: OnText | None = None,
     ) -> tuple[str, LLMCall]:
         self.calls.append(step)
+        self.prompts.setdefault(step, []).append(prompt)
         self._maybe_fail(step)
         if on_text:
             for i in range(0, len(self.answer), 20):
@@ -249,3 +251,67 @@ class FakeRenderer:
             ],
             timings={"diff_ms": 3},
         )
+
+
+# --- RAG ----------------------------------------------------------------------------------
+
+
+class FakeEmbedder:
+    """Deterministic bag-of-words embedding: each word adds 1 to a hashed dimension. Texts that
+    share words get a high cosine similarity, which is enough to test retrieval plumbing."""
+
+    name = "fake-bow"
+    dim = 256
+
+    def _vec(self, text: str) -> list[float]:
+        import hashlib
+        import math
+        import re
+
+        v = [0.0] * self.dim
+        for w in re.findall(r"[a-z0-9]+", text.lower()):
+            v[int(hashlib.md5(w.encode()).hexdigest(), 16) % self.dim] += 1.0
+        norm = math.sqrt(sum(x * x for x in v)) or 1.0
+        return [x / norm for x in v]
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        return [self._vec(t) for t in texts]
+
+    def embed_query(self, text: str) -> list[float]:
+        return self._vec(text)
+
+
+class FakeReranker:
+    """Scores by how many query words appear in the document (minus a constant, so unrelated
+    documents fall below the retrieval threshold)."""
+
+    name = "fake-overlap"
+
+    def score(self, query: str, documents: list[str]) -> list[float]:
+        import re
+
+        words = set(re.findall(r"[a-z0-9]+", query.lower()))
+        return [
+            float(len(words & set(re.findall(r"[a-z0-9]+", d.lower())))) * 2 - 6
+            for d in documents
+        ]
+
+
+class FakeRag:
+    """Stands in for RagService in agent-loop tests."""
+
+    def __init__(self, context: str = 'import { Button } from "@/components/ui/button"'):
+        self.context = context
+        self.analyses = []
+
+    async def retrieve(self, analysis):
+        self.analyses.append(analysis)
+        return {
+            "mode": "rerank",
+            "queries": [{"query": "heading", "kind": "component", "hits": []}],
+            "components": [{"name": "button", "score": 3.2, "queries": ["heading"]}],
+            "icons": [{"query": "check mark", "names": ["Check"]}],
+            "context": self.context,
+            "chars": len(self.context),
+            "ms": 12,
+        }

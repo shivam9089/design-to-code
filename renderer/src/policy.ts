@@ -9,7 +9,11 @@ export const ALLOWED_PACKAGES = new Set([
   "react/jsx-dev-runtime",
   "react-dom",
   "react-dom/client",
+  "lucide-react",
 ]);
+
+/** Vendored shadcn/ui components (`renderer/ui/`), imported as `@/components/ui/<name>`. */
+export const UI_ALIAS_PREFIX = "@/";
 
 export const SOURCE_EXTENSIONS = [".tsx", ".ts", ".jsx", ".js"] as const;
 export const ENTRY_FILE = "App.tsx";

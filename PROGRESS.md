@@ -5,7 +5,7 @@
 
 ## Current status
 
-- **Current phase:** Phase 3 ✅ done and verified in Docker (Postgres checkpointer included). Phase 4 (RAG) is next.
+- **Current phase:** Phase 4 ✅ done (RAG over shadcn/ui docs + lucide icons, verified live and in Docker). Phase 5 (design systems + past generations) is next.
 - **Next step:** see "Next up" below
 - **Blockers:**
   - None for local work. OrbStack installed 2026-12-03 (Docker 29.8.2, Compose 5.5.0); pgvector 0.8.7 is enabled in the `d2c` database.
@@ -15,11 +15,11 @@
 
 | Phase | Status |
 |---|---|
-| 0. Setup | ✅ done (Docker build unverified) |
+| 0. Setup | ✅ done |
 | 1. One-shot generation (+ LLM provider interface) | ✅ done (live on Gemini; Claude adapter not yet run live) |
 | 2. Diff and scoring | ✅ done |
 | 3. Agent loop (LangGraph) | ✅ done |
-| 4. RAG (component docs) | ⬜ |
+| 4. RAG (component docs) | ✅ done |
 | 5. Design systems + past generations | ⬜ |
 | 6. Human-in-the-loop | ⬜ |
 | 7. Evals and observability | ⬜ |
@@ -91,6 +91,24 @@
 
 **Live loop observations (flash-lite):** the critique is generous (0.95–0.98 while SSIM is ~0.73) and missed the biggest problem (cards too wide, ~1040 px container). Because the critique is 40 % of the score, this flattens the curve. To revisit in Phase 7 (benchmark + prompt tuning): ask the critique to measure container widths and element positions explicitly, and compare against Claude.
 
+### Phase 4 tasks
+
+- [x] Renderer: 31 shadcn/ui components vendored into `renderer/ui/` (MIT) + neutral theme (`ui/theme.css`); generated code may import `@/components/ui/<name>`, `@/lib/utils`, `lucide-react` (renderer 0.4.0). Unknown UI imports fail with the list of available components. Transitions/animations disabled in renders (a screenshot caught colors mid-fade).
+- [x] `npm run vendor-ui`: fetches from the shadcn registry, writes the components and the knowledge base (`data/kb/shadcn/*.md`: visual description, usage/props, full source, up to 4 examples; `data/kb/lucide/icons.json`: 2,177 icons + tags)
+- [x] pgvector schema `doc_chunks` (vector(384) HNSW + generated weighted `tsvector` GIN + library filter); idempotent ingestion CLI (content hash + model; stale chunks deleted; `--only`, `--rebuild`): 2,316 chunks in 74 s, re-run 0 s
+- [x] Hybrid search: pgvector cosine top 20 + full-text (OR query, `ts_rank`) top 20 → RRF (k=60) → cross-encoder rerank of the fused top 20
+- [x] Local models via fastembed/ONNX (no PyTorch): `bge-small-en-v1.5` + `ms-marco-MiniLM-L-6-v2`, ~150 MB in `data/models/`, warmed up in the background at startup
+- [x] `retrieve` node (analyze → retrieve → generate): queries = component names + icon descriptions from the analysis; context = catalog + icon matches + per-component usage/source/example within 24k chars; saved as `retrieved.json` + `retrieved` event. Prompts v2 (analyze lists icons; generate/patch get docs + UI import rules). No knowledge base → v1 plain-Tailwind rules (`RAG=auto|on|off`).
+- [x] Retrieval eval (`python -m app.rag.evaluate`, 52 labelled queries): **Recall@5 0.96, MRR 0.90** with rerank (vector 0.90/0.81, keyword 0.85/0.79, hybrid 0.96/0.88). shadcn 1.00/0.99, icons 0.89/0.75. Target was ≥ 0.80. Report: `data/eval/retrieval_results.md`.
+- [x] UI: "Retrieving component docs" step; Context tab (chosen components and icons, every query's hits with vector/keyword/fused ranks and scores, the prompt context); `#run/<id>` links open any past run
+- [x] Tests: 89 backend (RAG store/search tests run in a throwaway Postgres schema with fake embeddings), 23 renderer, 14 frontend
+- [x] Live run (Gemini free, `pricing.png`, run `0336edc5…`): retrieve 1.6 s, picked badge/button/card (+ near misses checkbox, pagination) and Check icons; generated code imports `Button` and `Check` and built first time. Score 86.6 % (plain-Tailwind container run: 86.5 %): no measurable score change on this one simple sample; the RAG on/off ablation belongs to the Phase 7 benchmark.
+- [x] Docker: images rebuilt; container renderer renders shadcn components, container backend loads models and searches (`docker compose exec backend python -m app.rag.ingest`)
+
+**Reranker calibration (to revisit in Phase 7):** ms-marco logits for short visual phrases vs component docs do not separate well: "Starter Card" → card scores −5.8 (correct) while "footer links" → card scores −2.2 (wrong). The cut-off is permissive (−5) and the prompt says retrieved docs may be near misses. Options: a reranker trained for this kind of matching (bge-reranker-base, 1 GB), or let the analysis map components to the catalog. Reranker input is cut to 600 chars: same quality as 1,500 at a third of the latency (157 ms vs 513 ms per query).
+
+**Deployment notes:** the backend image is 1.16 GB (onnxruntime), and models download to `DATA_DIR/models` on first start, so a deployment needs a persistent volume or a build step that bakes them in. Ingestion must run once per database.
+
 ## Decisions log
 
 | Date | Decision |
@@ -111,6 +129,9 @@
 | 2026-12-02 | Deployment target: **decide later** (Phase 10). Keep everything container-ready and portable. Renderer needs Chromium (no serverless). |
 | 2026-12-02 | Local Docker: user installs **OrbStack**. Until then the checkpointer falls back to memory (`CHECKPOINTER=auto`). |
 | 2026-12-02 | Phase 3: patch = structured search/replace edits (not a full rewrite); 3 issues per patch; a failed patch marks its issues as tried. Graph state holds only plain data; images live in the run folder. |
+| 2026-12-03 | Phase 4: RAG corpus = shadcn/ui components **vendored into the renderer** (so retrieved APIs actually render) + lucide icon index. Docs generated from the same source by `npm run vendor-ui`. |
+| 2026-12-03 | Embeddings + reranker run locally with fastembed (ONNX, CPU), not PyTorch or an API: free, private, smaller image. Behind `Embedder`/`Reranker` interfaces so they can be swapped. |
+| 2026-12-03 | Prompt versions bumped to v2 for analyze/generate/patch; v1 kept as the plain-Tailwind baseline for the RAG ablation. |
 | 2026-12-02 | Gemini adapter uses the SDK's Interactions API (`client.aio.interactions.create`, google-genai 3.6.1), the API Google's docs now use. Free-tier calls are costed at $0; Google may use free-tier content, so only sample designs go there. |
 
 ## Session log
@@ -143,5 +164,9 @@
 - `docker compose up --build`: postgres, renderer, backend, frontend all healthy; backend reports `checkpointer: postgres`; frontend (nginx, :5173) proxies `/api`.
 - Live run in containers (`194a206f…`, gemini-3.8-flash, $0): 2 iterations, best #1 at 86.5%, stopped "No issues left to try"; 12 checkpoints in Postgres for its thread.
 
+### 2026-12-03: Session 2 (continued, Phase 4)
+- Built the RAG pipeline end to end (see Phase 4 tasks). Fixed during the session: shadcn colors caught mid-transition in screenshots; `AsyncExitStack.callback` (not `push_callback`); Context tab marked components under every query that returned them.
+- Tests: 89 backend, 23 renderer, 14 frontend; ruff/lint/typecheck/build clean.
+
 ## Next up
-1. Phase 4: RAG (pgvector schema, ingestion CLI for component docs, hybrid search + RRF + rerank, `retrieve` node, retrieved-context drawer).
+1. Phase 5: design systems (upload `tokens.json` + components → `design_system_items`, token mapping of extracted colors) and past generations (CLIP image embeddings, similar-run few-shot). fastembed has CLIP models (`Qdrant/clip-ViT-B-32-vision`).

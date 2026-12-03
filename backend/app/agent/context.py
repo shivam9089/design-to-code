@@ -14,6 +14,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 
 from app.images import Viewport
 from app.llm.base import LLMCall, LLMProvider
+from app.rag.retrieval import RagService
 from app.renderer_client import RendererClient
 from app.runs.events import EventBus
 from app.runs.store import RunStore
@@ -46,6 +47,7 @@ class RunContext:
     max_cost_usd: float
     limits: LoopLimits = field(default_factory=LoopLimits)
     checkpointer: BaseCheckpointSaver | None = None
+    rag: RagService | None = None  # None: no knowledge base, generate with plain Tailwind
     total_cost_usd: float = 0.0
     calls: list[LLMCall] = field(default_factory=list)
     current_step: str = "analyze"

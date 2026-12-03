@@ -3,6 +3,7 @@ import type {
   IterationKind,
   LLMCall,
   RenderInfo,
+  Retrieved,
   RunEvent,
   RunStatus,
   ScoreData,
@@ -41,11 +42,12 @@ export type RunState = {
   viewport: Viewport | null
   model: string | null
   limits: { max_iterations: number; target_score: number } | null
-  steps: Record<'analyze' | 'finalize', StepState> // steps outside the iterations
+  steps: Record<TopLevelStep, StepState> // steps outside the iterations
   iterations: IterationState[]
   streamingCode: string // the first generation, while it streams
   files: Record<string, string> // current working files
   analysis: Record<string, unknown> | null
+  retrieved: Retrieved | null | undefined // undefined: not retrieved yet; null: RAG was off
   bestIteration: number | null
   bestScore: number | null
   stopReason: string | null
@@ -73,12 +75,14 @@ export const initialRunState = (runId: string | null = null): RunState => ({
   limits: null,
   steps: {
     analyze: step('analyze', 'Analyze the screenshot'),
+    retrieve: step('retrieve', 'Retrieve component docs'),
     finalize: step('finalize', 'Keep the best version'),
   },
   iterations: [],
   streamingCode: '',
   files: {},
   analysis: null,
+  retrieved: undefined,
   bestIteration: null,
   bestScore: null,
   stopReason: null,
@@ -103,7 +107,9 @@ const newIteration = (index: number, kind: IterationKind, targets: string[] = []
   reverted: false,
 })
 
-const isTopLevel = (id: StepId): id is 'analyze' | 'finalize' => id === 'analyze' || id === 'finalize'
+type TopLevelStep = 'analyze' | 'retrieve' | 'finalize'
+const isTopLevel = (id: StepId): id is TopLevelStep =>
+  id === 'analyze' || id === 'retrieve' || id === 'finalize'
 
 /** LLM call steps that are reported under another step name. */
 const CALL_STEP: Record<string, StepId> = { critique: 'evaluate' }
@@ -179,6 +185,8 @@ export function reduceRun(state: RunState, event: RunEvent): RunState {
     }
     case 'analysis':
       return { ...s, analysis: event.data.analysis }
+    case 'retrieved':
+      return { ...s, retrieved: event.data.retrieved }
     case 'iteration_started': {
       const it = newIteration(event.data.iteration, event.data.kind, event.data.issues)
       const iterations = s.iterations.slice()

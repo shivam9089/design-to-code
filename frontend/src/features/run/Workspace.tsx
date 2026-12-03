@@ -1,4 +1,5 @@
 import { useMutation } from '@tanstack/react-query'
+import { useEffect } from 'react'
 import { createRun } from '../../api/runs.ts'
 import { UploadPanel } from '../upload/UploadPanel.tsx'
 import { Viewer } from '../viewer/Viewer.tsx'
@@ -6,11 +7,34 @@ import { AgentSteps } from './AgentSteps.tsx'
 import { useRunStore } from './runStore.ts'
 import { useRunStream } from './useRunStream.ts'
 
+const RUN_HASH = /^#run\/([a-f0-9]{32})$/
+
+/** Opens the run named in the URL (`#run/<id>`), so a refresh or a shared link shows it again;
+ * finished runs replay from their saved events. */
+function useRunFromHash(runId: string | null, startRun: (id: string) => void) {
+  useEffect(() => {
+    const open = () => {
+      const id = RUN_HASH.exec(window.location.hash)?.[1]
+      if (id && id !== useRunStore.getState().runId) startRun(id)
+    }
+    open()
+    window.addEventListener('hashchange', open)
+    return () => window.removeEventListener('hashchange', open)
+  }, [startRun])
+
+  useEffect(() => {
+    if (runId && window.location.hash !== `#run/${runId}`) {
+      window.history.replaceState(null, '', `#run/${runId}`)
+    }
+  }, [runId])
+}
+
 export function Workspace() {
   const runId = useRunStore((s) => s.runId)
   const status = useRunStore((s) => s.status)
   const startRun = useRunStore((s) => s.startRun)
   useRunStream(runId)
+  useRunFromHash(runId, startRun)
 
   const create = useMutation({
     mutationFn: ({ file, width }: { file: File; width?: number }) => createRun(file, width),

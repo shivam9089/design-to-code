@@ -1,3 +1,4 @@
+import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as esbuild from "esbuild";
@@ -5,12 +6,16 @@ import {
   ALLOWED_PACKAGES,
   SOURCE_EXTENSIONS,
   type GeneratedFiles,
+  UI_ALIAS_PREFIX,
   normalizeFiles,
   validateFiles,
 } from "./policy.js";
 
 /** Renderer package root: node_modules (react, react-dom) are resolved from here. */
 export const PKG_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+/** Vendored shadcn/ui components and `cn` (see scripts/vendor-ui.ts). */
+export const UI_ROOT = path.join(PKG_ROOT, "ui");
 
 const VFS = "vfs";
 const ENTRY_SOURCE = `
@@ -34,9 +39,30 @@ function resolveVirtual(files: GeneratedFiles, fromDir: string, spec: string): s
   return candidates.find((c) => c in files) ?? null;
 }
 
+/** Resolves "@/components/ui/button" or "@/lib/utils" to a vendored file, or null. */
+export function resolveUiAlias(spec: string): string | null {
+  if (!spec.startsWith(UI_ALIAS_PREFIX)) return null;
+  const rel = spec.slice(UI_ALIAS_PREFIX.length);
+  if (!/^(components\/ui\/[a-z0-9-]+|lib\/utils)$/.test(rel)) return null;
+  for (const ext of [".tsx", ".ts"]) {
+    const file = path.join(UI_ROOT, rel + ext);
+    if (existsSync(file)) return file;
+  }
+  return null;
+}
+
 function loaderFor(file: string): esbuild.Loader {
   const ext = path.posix.extname(file).slice(1);
   return (ext === "js" ? "jsx" : ext) as esbuild.Loader;
+}
+
+let uiNames: string[] | null = null;
+function availableUi(): string[] {
+  uiNames ??= readdirSync(path.join(UI_ROOT, "components/ui"))
+    .filter((f) => f.endsWith(".tsx"))
+    .map((f) => f.slice(0, -4))
+    .sort();
+  return uiNames;
 }
 
 function virtualFilesPlugin(files: GeneratedFiles): esbuild.Plugin {
@@ -45,6 +71,19 @@ function virtualFilesPlugin(files: GeneratedFiles): esbuild.Plugin {
     setup(build) {
       build.onResolve({ filter: /.*/ }, (args) => {
         if (args.kind === "entry-point") return undefined;
+
+        // "@/components/ui/…" and "@/lib/utils", from generated code or the vendored files.
+        if (args.path.startsWith(UI_ALIAS_PREFIX)) {
+          const file = resolveUiAlias(args.path);
+          if (file) return { path: file };
+          return {
+            errors: [
+              {
+                text: `Cannot find "${args.path}". Available UI components: ${availableUi().join(", ")}.`,
+              },
+            ],
+          };
+        }
 
         const fromGenerated = args.namespace === VFS;
         const fromEntry = !fromGenerated && args.importer.endsWith("__entry.tsx");
@@ -66,7 +105,7 @@ function virtualFilesPlugin(files: GeneratedFiles): esbuild.Plugin {
         return {
           errors: [
             {
-              text: `Import "${args.path}" is not allowed. Only ${[...ALLOWED_PACKAGES].join(", ")} and relative files can be imported.`,
+              text: `Import "${args.path}" is not allowed. Only ${[...ALLOWED_PACKAGES].join(", ")}, @/components/ui/* and relative files can be imported.`,
             },
           ],
         };

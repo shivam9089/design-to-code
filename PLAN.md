@@ -310,6 +310,8 @@ Visitors can run the agent live with their own API key, so live demo runs never 
 5. **Image similarity:** CLIP embedding of the uploaded screenshot → top 2 past generations (only approved ones with score ≥ 0.85).
 6. **Context assembly:** dedupe, token-budget (~8–12k tokens), ordered by relevance; place before the volatile parts of the prompt so it can be cached.
 
+**As built (Phase 4):** the knowledge base covers 31 shadcn/ui components and 2,177 lucide icons. Those same components are vendored into the renderer, so generated code can really import them. Embeddings use `BAAI/bge-small-en-v1.5` and reranking uses `ms-marco-MiniLM-L-6-v2`; both run locally on CPU through fastembed/ONNX, so retrieval costs nothing per query. Queries come from the analysis's component names and icon descriptions. Results are in `data/eval/retrieval_results.md`.
+
 ### 8.3 Ingestion
 
 - CLI: `python -m app.rag.ingest components --path data/kb` (idempotent, content-hash based, only re-embeds changed chunks).

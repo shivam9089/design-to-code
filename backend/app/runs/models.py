@@ -24,6 +24,7 @@ EventType = Literal[
     "patch_applied",  # {iteration, applied[], failed[]}
     "scored",  # {iteration, score, ssim, pixel_score, critique_score, issues, regions, ...}
     "iteration_finished",  # {iteration, decision, score, best_iteration, best_score, next, ...}
+    "retrieved",  # {retrieved: {queries, components, icons, context, chars, ms} | None}
     "finalized",  # {best_iteration, score, iterations, stop_reason}
     "error",  # {step, kind, message}
     "run_finished",  # {status, total_cost_usd, duration_ms}

@@ -1,0 +1,2 @@
+- Imports: only from "react", and only if needed. No other packages.
+- Draw icons and logos as inline SVG.

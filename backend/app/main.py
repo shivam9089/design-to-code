@@ -9,6 +9,7 @@ from app import __version__
 from app.agent.checkpoint import open_checkpointer
 from app.api import health, runs
 from app.core.config import get_settings
+from app.rag.service import open_rag
 from app.renderer_client import RendererClient
 from app.runs.events import EventBus
 from app.runs.store import RunStore
@@ -27,6 +28,7 @@ async def lifespan(app: FastAPI):
         app.state.checkpointer, app.state.checkpointer_kind = await open_checkpointer(
             settings, stack
         )
+        app.state.rag, app.state.rag_status = await open_rag(settings, stack)
         yield
         # Cancel runs still in flight on shutdown (before the checkpointer closes).
         for task in list(app.state.tasks):

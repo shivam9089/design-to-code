@@ -1,0 +1,2 @@
+- Imports: "react"; the installed shadcn/ui components from "@/components/ui/<name>"; `cn` from "@/lib/utils"; icons from "lucide-react" (the names listed above, or other lucide icons you are sure exist). Nothing else.
+- Use a shadcn/ui component where the design shows one (button, card, badge, input, switch, tabs…), and override its default classes with `className` so it matches the screenshot exactly: colors, sizes, radii, borders, shadows. Draw logos, and icons that lucide does not have, as inline SVG.

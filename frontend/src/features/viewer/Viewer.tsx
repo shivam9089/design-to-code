@@ -4,9 +4,10 @@ import { assetUrl, fetchRenderHtml, iterationAsset, type Viewport } from '../../
 import { useRunStore } from '../run/runStore.ts'
 import { defaultIteration, type IterationState } from '../run/runState.ts'
 import { DiffView, OverlayView } from './Compare.tsx'
+import { ContextView } from './ContextView.tsx'
 import { useFitScale } from './useFitScale.ts'
 
-type Tab = 'preview' | 'overlay' | 'diff' | 'original' | 'code' | 'analysis'
+type Tab = 'preview' | 'overlay' | 'diff' | 'original' | 'code' | 'context' | 'analysis'
 
 function Preview({ runId, viewport, it }: { runId: string; viewport: Viewport; it: IterationState }) {
   const render = it.render
@@ -81,7 +82,8 @@ function ErrorList({ title, items }: { title: string; items: string[] }) {
 
 export function Viewer() {
   const state = useRunStore()
-  const { runId, viewport, streamingCode, analysis, status, iterations, selectedIteration, bestIteration } = state
+  const { runId, viewport, streamingCode, analysis, retrieved, status, iterations, selectedIteration, bestIteration } =
+    state
   const shownIndex = selectedIteration ?? defaultIteration(state)
   const it = shownIndex !== null ? iterations[shownIndex] : undefined
 
@@ -105,6 +107,7 @@ export function Viewer() {
     { id: 'diff', label: score ? `Diff · ${Math.round(score.score * 100)}%` : 'Diff' },
     { id: 'original', label: 'Original' },
     { id: 'code', label: 'Code' },
+    { id: 'context', label: retrieved ? `Context · ${retrieved.components.length}` : 'Context' },
     { id: 'analysis', label: 'Analysis' },
   ]
 
@@ -170,6 +173,14 @@ export function Viewer() {
           </pre>
         ) : (
           <Empty>Code streams here while it's generated.</Empty>
+        ))}
+      {tab === 'context' &&
+        (retrieved ? (
+          <ContextView retrieved={retrieved} />
+        ) : retrieved === null ? (
+          <Empty>No knowledge base for this run, so the code uses plain Tailwind (no component docs).</Empty>
+        ) : (
+          <Empty>Retrieved component docs appear after the analysis.</Empty>
         ))}
       {tab === 'analysis' &&
         (analysis ? (

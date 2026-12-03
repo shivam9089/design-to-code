@@ -37,6 +37,12 @@ class Settings(BaseSettings):
     # LangGraph checkpoints: "auto" uses Postgres when DATABASE_URL is reachable, else memory.
     checkpointer: Literal["auto", "postgres", "memory"] = "auto"
 
+    # RAG (PLAN.md §8). "auto" retrieves when the knowledge base is ingested in Postgres.
+    rag: Literal["auto", "on", "off"] = "auto"
+    embed_model: str = "BAAI/bge-small-en-v1.5"  # 384-dim, ~70 MB, runs on CPU (ONNX)
+    rerank_model: str = "Xenova/ms-marco-MiniLM-L-6-v2"  # cross-encoder, ~80 MB
+    rag_context_chars: int = 24_000  # budget for retrieved docs in a prompt (~6k tokens)
+
     # Services
     database_url: str = "postgresql://d2c:d2c@localhost:5432/d2c"
     renderer_url: str = "http://localhost:4001"
@@ -45,6 +51,14 @@ class Settings(BaseSettings):
 
     # Storage (runs, recordings). Relative paths resolve from the backend/ folder.
     data_dir: Path = Path("../data")
+
+    @property
+    def models_dir(self) -> Path:
+        return self.data_dir / "models"
+
+    @property
+    def kb_dir(self) -> Path:
+        return self.data_dir / "kb"
 
     @property
     def cors_origin_list(self) -> list[str]:

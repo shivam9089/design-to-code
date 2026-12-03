@@ -5,7 +5,7 @@ import { buildHtml } from "./html.js";
 import type { GeneratedFiles } from "./policy.js";
 import { closeBrowser, screenshot, type Viewport } from "./screenshot.js";
 
-export const VERSION = "0.3.0";
+export const VERSION = "0.4.0";
 
 type RenderBody = { files: GeneratedFiles; viewport: Viewport };
 
@@ -67,7 +67,7 @@ export function buildServer(opts: { logger?: boolean } = {}): FastifyInstance {
     status: "ok" as const,
     service: "renderer",
     version: VERSION,
-    capabilities: ["render", "diff"],
+    capabilities: ["render", "diff", "shadcn-ui", "lucide-react"],
   }));
 
   app.post<{ Body: RenderBody }>("/render", { schema: renderSchema }, async (req) => {

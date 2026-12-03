@@ -1,8 +1,11 @@
 """The agent loop as a LangGraph graph (PLAN.md §6).
 
-    analyze → generate → render ─┬─ build/runtime error → repair → render (≤ 2 per iteration)
-                                 └─ screenshot → evaluate → decide ─┬─ patch → render …
-                                                                     └─ finalize
+    analyze → retrieve → generate → render ─┬─ build/runtime error → repair → render (≤ 2)
+                                            └─ screenshot → evaluate → decide ─┬─ patch → render …
+                                                                                └─ finalize
+
+- retrieve: RAG over the component docs and icon index (app/rag); its context goes into the
+  generate and patch prompts. Without a knowledge base the agent uses plain Tailwind.
 
 - evaluate: pixel diff + SSIM (render service) and an LLM visual critique → combined score.
 - decide: keeps the best iteration, reverts a patch that made things worse, and stops on the
@@ -43,6 +46,18 @@ MAX_CRITIQUE_ISSUES = 6
 ISSUES_PER_PATCH = 3
 COST_STOP_FRACTION = 0.85  # don't start another iteration past this share of the budget
 RENDER_ASSETS = ("render.png", "render.html", "diff.png", "score.json")
+# Prompt versions: v2 adds icon descriptions (analyze) and the retrieved context (generate,
+# patch). v1 is the plain-Tailwind baseline, kept for the RAG on/off ablation.
+PROMPT_VERSION = {"analyze": 2, "generate": 2, "patch": 2}
+
+# Import rules for generated code, with and without the UI library (prompt fragments).
+IMPORTS_WITH_UI = prompts.load("imports_ui").template.strip()
+IMPORTS_PLAIN = prompts.load("imports_plain").template.strip()
+PATCH_IMPORTS_WITH_UI = (
+    "You may add imports from the same sources as before: react, @/components/ui/<name>, "
+    "@/lib/utils and lucide-react."
+)
+PATCH_IMPORTS_PLAIN = "Do not add imports."
 
 Outcome = Literal["scored", "broken", "no_change"]
 
@@ -63,6 +78,7 @@ class AgentState(TypedDict, total=False):
     tried: Annotated[list[str], operator.add]  # issue titles whose patch didn't help
     stale: int
     history: Annotated[list[dict[str, Any]], operator.add]  # one entry per iteration
+    retrieved: dict[str, Any] | None  # RAG result (queries, hits, context); None = no RAG
     next: Literal["patch", "finalize"]
     stop_reason: str | None
 
@@ -93,6 +109,12 @@ def remaining_issues(state: AgentState) -> list[dict[str, Any]]:
     return [i for i in best["issues"] if i["title"] not in tried]
 
 
+def _docs(retrieved: dict[str, Any] | None, intro: str) -> str:
+    if not retrieved or not retrieved.get("context"):
+        return ""
+    return f"{intro}\n<docs>\n{retrieved['context']}\n</docs>"
+
+
 def build_graph(ctx: RunContext):  # noqa: C901 - nodes are small closures over the run context
     original = LLMImage(media_type="image/png", data=ctx.llm_image)
     store, run_id = ctx.store, ctx.run_id
@@ -113,7 +135,10 @@ def build_graph(ctx: RunContext):  # noqa: C901 - nodes are small closures over 
                 step="analyze",
                 system=prompts.system_prompt(),
                 prompt=prompts.render(
-                    "analyze", width=ctx.viewport.width, height=ctx.viewport.height
+                    "analyze",
+                    PROMPT_VERSION["analyze"],
+                    width=ctx.viewport.width,
+                    height=ctx.viewport.height,
                 ),
                 schema=LayoutAnalysis,
                 images=[original],
@@ -128,6 +153,23 @@ def build_graph(ctx: RunContext):  # noqa: C901 - nodes are small closures over 
             )
         return {"analysis": analysis.model_dump()}
 
+    async def retrieve(state: AgentState) -> AgentState:
+        async with ctx.step("retrieve", "Retrieving component docs") as info:
+            if ctx.rag is None:
+                info["summary"] = "skipped: no knowledge base (plain Tailwind)"
+                ctx.emit("retrieved", {"retrieved": None})
+                return {"retrieved": None}
+            retrieved = await ctx.rag.retrieve(LayoutAnalysis.model_validate(state["analysis"]))
+            store.save_json(run_id, "retrieved.json", retrieved)
+            ctx.emit("retrieved", {"retrieved": retrieved})
+            names = [c["name"] for c in retrieved["components"]]
+            n_icons = sum(len(i["names"]) for i in retrieved["icons"])
+            info["summary"] = (
+                f"{len(names)} component(s), {n_icons} icon(s) · "
+                f"{retrieved['chars'] // 1000}k chars · {', '.join(names[:4])}"
+            ).rstrip(" ·")
+        return {"retrieved": retrieved}
+
     async def generate(state: AgentState) -> AgentState:
         ctx.emit("iteration_started", {"iteration": 0, "kind": "generate"})
         async with ctx.step("generate", "Generating React + Tailwind code", 0) as info:
@@ -137,11 +179,18 @@ def build_graph(ctx: RunContext):  # noqa: C901 - nodes are small closures over 
                 system=prompts.system_prompt(),
                 prompt=prompts.render(
                     "generate",
+                    PROMPT_VERSION["generate"],
                     width=ctx.viewport.width,
                     height=ctx.viewport.height,
                     analysis_json=LayoutAnalysis.model_validate(state["analysis"]).model_dump_json(
                         indent=2
                     ),
+                    context=_docs(
+                        state.get("retrieved"),
+                        "Reference docs retrieved for this design. Use them for correct imports, "
+                        "component APIs and default classes:",
+                    ),
+                    imports_rule=IMPORTS_WITH_UI if state.get("retrieved") else IMPORTS_PLAIN,
                 ),
                 images=[original],
                 effort=EFFORT["generate"],
@@ -371,11 +420,18 @@ def build_graph(ctx: RunContext):  # noqa: C901 - nodes are small closures over 
                 system=prompts.system_prompt(),
                 prompt=prompts.render(
                     "patch",
+                    PROMPT_VERSION["patch"],
                     width=ctx.viewport.width,
                     height=ctx.viewport.height,
                     issues=_issue_lines(issues),
                     avoid=avoid,
                     code=code,
+                    imports_rule=(
+                        PATCH_IMPORTS_WITH_UI if state.get("retrieved") else PATCH_IMPORTS_PLAIN
+                    ),
+                    context=_docs(
+                        state.get("retrieved"), "\nReference docs for the UI library and icons:"
+                    ),
                 ),
                 schema=CodeEdits,
                 images=images,
@@ -435,6 +491,7 @@ def build_graph(ctx: RunContext):  # noqa: C901 - nodes are small closures over 
     builder = StateGraph(AgentState)
     for name, node in [
         ("analyze", analyze),
+        ("retrieve", retrieve),
         ("generate", generate),
         ("render", render),
         ("repair", repair),
@@ -445,7 +502,8 @@ def build_graph(ctx: RunContext):  # noqa: C901 - nodes are small closures over 
     ]:
         builder.add_node(name, node)
     builder.add_edge(START, "analyze")
-    builder.add_edge("analyze", "generate")
+    builder.add_edge("analyze", "retrieve")
+    builder.add_edge("retrieve", "generate")
     builder.add_edge("generate", "render")
     builder.add_conditional_edges("render", after_render, ["repair", "evaluate", "decide"])
     builder.add_edge("repair", "render")

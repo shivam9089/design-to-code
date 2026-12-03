@@ -50,6 +50,9 @@ class LayoutAnalysis(Strict):
     colors: list[ColorToken]
     typography: list[TypographyToken]
     spacing_and_shape: str
+    # Each distinct icon, described by what it depicts ("check mark", "magnifying glass"), so
+    # the retrieve step can look up a matching icon name.
+    icons: list[str]
     ambiguities: list[str]
 
 

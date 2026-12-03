@@ -1,0 +1,403 @@
+{
+ "description": "Labelled retrieval queries, phrased like the analysis step's component names and icon descriptions. A hit is relevant when its component (shadcn) or icon name (lucide) is in `relevant`.",
+ "queries": [
+  {
+   "query": "monthly/yearly toggle switch",
+   "library": "shadcn",
+   "relevant": [
+    "switch"
+   ]
+  },
+  {
+   "query": "billing period toggle",
+   "library": "shadcn",
+   "relevant": [
+    "switch",
+    "tabs",
+    "toggle-group"
+   ]
+  },
+  {
+   "query": "Most popular badge",
+   "library": "shadcn",
+   "relevant": [
+    "badge"
+   ]
+  },
+  {
+   "query": "status pill",
+   "library": "shadcn",
+   "relevant": [
+    "badge"
+   ]
+  },
+  {
+   "query": "pricing card",
+   "library": "shadcn",
+   "relevant": [
+    "card"
+   ]
+  },
+  {
+   "query": "feature card with title and description",
+   "library": "shadcn",
+   "relevant": [
+    "card",
+    "item"
+   ]
+  },
+  {
+   "query": "primary call-to-action button",
+   "library": "shadcn",
+   "relevant": [
+    "button"
+   ]
+  },
+  {
+   "query": "outline button",
+   "library": "shadcn",
+   "relevant": [
+    "button"
+   ]
+  },
+  {
+   "query": "email input",
+   "library": "shadcn",
+   "relevant": [
+    "input",
+    "field",
+    "input-group"
+   ]
+  },
+  {
+   "query": "search bar with magnifying glass icon",
+   "library": "shadcn",
+   "relevant": [
+    "input-group"
+   ]
+  },
+  {
+   "query": "newsletter form with email field and subscribe button",
+   "library": "shadcn",
+   "relevant": [
+    "field",
+    "input",
+    "input-group",
+    "button-group"
+   ]
+  },
+  {
+   "query": "terms of service checkbox",
+   "library": "shadcn",
+   "relevant": [
+    "checkbox"
+   ]
+  },
+  {
+   "query": "user avatar with initials",
+   "library": "shadcn",
+   "relevant": [
+    "avatar"
+   ]
+  },
+  {
+   "query": "invoices data table",
+   "library": "shadcn",
+   "relevant": [
+    "table"
+   ]
+  },
+  {
+   "query": "tab navigation",
+   "library": "shadcn",
+   "relevant": [
+    "tabs"
+   ]
+  },
+  {
+   "query": "plan comparison table",
+   "library": "shadcn",
+   "relevant": [
+    "table"
+   ]
+  },
+  {
+   "query": "FAQ list with collapsible questions",
+   "library": "shadcn",
+   "relevant": [
+    "accordion"
+   ]
+  },
+  {
+   "query": "warning notice banner",
+   "library": "shadcn",
+   "relevant": [
+    "alert"
+   ]
+  },
+  {
+   "query": "breadcrumb navigation trail",
+   "library": "shadcn",
+   "relevant": [
+    "breadcrumb"
+   ]
+  },
+  {
+   "query": "page numbers with previous and next links",
+   "library": "shadcn",
+   "relevant": [
+    "pagination"
+   ]
+  },
+  {
+   "query": "upload progress bar",
+   "library": "shadcn",
+   "relevant": [
+    "progress"
+   ]
+  },
+  {
+   "query": "volume slider",
+   "library": "shadcn",
+   "relevant": [
+    "slider"
+   ]
+  },
+  {
+   "query": "loading placeholder blocks",
+   "library": "shadcn",
+   "relevant": [
+    "skeleton"
+   ]
+  },
+  {
+   "query": "horizontal divider line",
+   "library": "shadcn",
+   "relevant": [
+    "separator"
+   ]
+  },
+  {
+   "query": "message text area",
+   "library": "shadcn",
+   "relevant": [
+    "textarea"
+   ]
+  },
+  {
+   "query": "country dropdown",
+   "library": "shadcn",
+   "relevant": [
+    "select",
+    "native-select"
+   ]
+  },
+  {
+   "query": "payment method radio options",
+   "library": "shadcn",
+   "relevant": [
+    "radio-group"
+   ]
+  },
+  {
+   "query": "keyboard shortcut hint \u2318K",
+   "library": "shadcn",
+   "relevant": [
+    "kbd"
+   ]
+  },
+  {
+   "query": "text formatting toolbar with bold italic underline",
+   "library": "shadcn",
+   "relevant": [
+    "toggle-group",
+    "toggle",
+    "button-group"
+   ]
+  },
+  {
+   "query": "notification row with avatar, text and action",
+   "library": "shadcn",
+   "relevant": [
+    "item"
+   ]
+  },
+  {
+   "query": "empty state with no results message",
+   "library": "shadcn",
+   "relevant": [
+    "empty"
+   ]
+  },
+  {
+   "query": "loading spinner",
+   "library": "shadcn",
+   "relevant": [
+    "spinner"
+   ]
+  },
+  {
+   "query": "segmented control",
+   "library": "shadcn",
+   "relevant": [
+    "tabs",
+    "toggle-group",
+    "button-group"
+   ]
+  },
+  {
+   "query": "form field with label and helper text",
+   "library": "shadcn",
+   "relevant": [
+    "field",
+    "label"
+   ]
+  },
+  {
+   "query": "check mark",
+   "library": "lucide",
+   "relevant": [
+    "Check",
+    "CircleCheck",
+    "CheckCheck",
+    "SquareCheck",
+    "CircleCheckBig"
+   ]
+  },
+  {
+   "query": "magnifying glass",
+   "library": "lucide",
+   "relevant": [
+    "Search"
+   ]
+  },
+  {
+   "query": "shopping cart",
+   "library": "lucide",
+   "relevant": [
+    "ShoppingCart"
+   ]
+  },
+  {
+   "query": "arrow pointing right",
+   "library": "lucide",
+   "relevant": [
+    "ArrowRight",
+    "MoveRight",
+    "ChevronRight"
+   ]
+  },
+  {
+   "query": "close X",
+   "library": "lucide",
+   "relevant": [
+    "X",
+    "CircleX",
+    "SquareX"
+   ]
+  },
+  {
+   "query": "hamburger menu",
+   "library": "lucide",
+   "relevant": [
+    "Menu"
+   ]
+  },
+  {
+   "query": "bell",
+   "library": "lucide",
+   "relevant": [
+    "Bell",
+    "BellRing"
+   ]
+  },
+  {
+   "query": "gear",
+   "library": "lucide",
+   "relevant": [
+    "Settings",
+    "Cog",
+    "Settings2"
+   ]
+  },
+  {
+   "query": "person silhouette",
+   "library": "lucide",
+   "relevant": [
+    "User",
+    "CircleUser",
+    "UserRound",
+    "CircleUserRound",
+    "Person"
+   ]
+  },
+  {
+   "query": "star",
+   "library": "lucide",
+   "relevant": [
+    "Star"
+   ]
+  },
+  {
+   "query": "heart",
+   "library": "lucide",
+   "relevant": [
+    "Heart"
+   ]
+  },
+  {
+   "query": "trash can",
+   "library": "lucide",
+   "relevant": [
+    "Trash"
+   ]
+  },
+  {
+   "query": "envelope",
+   "library": "lucide",
+   "relevant": [
+    "Mail"
+   ]
+  },
+  {
+   "query": "padlock",
+   "library": "lucide",
+   "relevant": [
+    "Lock",
+    "LockKeyhole"
+   ]
+  },
+  {
+   "query": "download arrow",
+   "library": "lucide",
+   "relevant": [
+    "Download",
+    "ArrowDownToLine"
+   ]
+  },
+  {
+   "query": "calendar",
+   "library": "lucide",
+   "relevant": [
+    "Calendar",
+    "CalendarDays"
+   ]
+  },
+  {
+   "query": "chevron pointing down",
+   "library": "lucide",
+   "relevant": [
+    "ChevronDown"
+   ]
+  },
+  {
+   "query": "plus sign",
+   "library": "lucide",
+   "relevant": [
+    "Plus",
+    "CirclePlus",
+    "SquarePlus"
+   ]
+  }
+ ]
+}

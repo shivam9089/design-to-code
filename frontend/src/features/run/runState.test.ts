@@ -139,4 +139,31 @@ describe('reduceRun', () => {
     })
     expect(defaultIteration(done)).toBe(0)
   })
+
+  it('records the retrieve step and its result, or that RAG was off', () => {
+    seq = 0
+    const retrieved = {
+      mode: 'rerank',
+      queries: [{ query: 'billing toggle', kind: 'component' as const, hits: [] }],
+      components: [{ name: 'switch', score: 4.9, queries: ['billing toggle'] }],
+      icons: [{ query: 'check mark', names: ['Check'] }],
+      context: '## UI library',
+      chars: 13,
+      ms: 40,
+    }
+    const before = apply([loopEvents()[0]!])
+    expect(before.retrieved).toBeUndefined()
+    const state = apply([
+      loopEvents()[0]!,
+      ev('step_started', { step: 'retrieve', label: 'Retrieving', iteration: null }),
+      ev('retrieved', { retrieved }),
+      ev('step_finished', { step: 'retrieve', iteration: null, duration_ms: 40, summary: '1 component(s)' }),
+    ])
+    expect(state.steps.retrieve).toMatchObject({ status: 'done', summary: '1 component(s)' })
+    expect(state.retrieved?.components[0]?.name).toBe('switch')
+    expect(state.iterations).toEqual([]) // a top-level step, not part of an iteration
+
+    const off = apply([loopEvents()[0]!, ev('retrieved', { retrieved: null })])
+    expect(off.retrieved).toBeNull()
+  })
 })

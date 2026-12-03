@@ -113,6 +113,7 @@ async def create_run(
             max_cost_usd=settings.max_run_cost_usd,
         ),
         checkpointer=getattr(request.app.state, "checkpointer", None),
+        rag=getattr(request.app.state, "rag", None),
     )
     task = asyncio.create_task(run_pipeline(ctx), name=f"run-{run_id}")
     tasks: set[asyncio.Task] = request.app.state.tasks

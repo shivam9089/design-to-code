@@ -14,6 +14,8 @@ ENV NODE_ENV=production RENDERER_HOST=0.0.0.0 RENDERER_PORT=4001
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 COPY --from=build /app/dist ./dist
+# Vendored shadcn/ui components + theme, bundled into each render at runtime.
+COPY ui ./ui
 EXPOSE 4001
 USER pwuser
 CMD ["node", "dist/index.js"]

@@ -6,12 +6,13 @@ import httpx
 import pytest
 
 from app.agent.schemas import CodeEdit, CodeEdits
-from tests.fakes import FakeProvider, FakeRenderer, critique, tweak_edit
+from tests.fakes import FakeProvider, FakeRag, FakeRenderer, critique, tweak_edit
 from tests.test_runs_api import build_app, settings, start_run, wait_for_tasks  # noqa: F401
 
 
-async def run(settings, provider: FakeProvider, renderer: FakeRenderer):  # noqa: F811
+async def run(settings, provider: FakeProvider, renderer: FakeRenderer, rag=None):  # noqa: F811
     app = build_app(settings, provider, renderer)
+    app.state.rag = rag
     run_id = (await start_run(app)).json()["run_id"]
     await wait_for_tasks(app)
     events = app.state.bus.history(run_id)
@@ -202,3 +203,40 @@ async def test_score_json_lists_the_critique_issues(settings):  # noqa: F811
     assert score["critique_score"] == 0.95
     assert score["issues"][0]["title"] == "Issue 1"
     assert score["weights"] == {"ssim": 0.4, "pixel": 0.2, "critique": 0.4}
+
+
+async def test_retrieved_docs_reach_the_generate_and_patch_prompts(settings):  # noqa: F811
+    rag = FakeRag(context="### switch\nimport { Switch } from \"@/components/ui/switch\"")
+    renderer = FakeRenderer(scores=[(0.70, 0.85), (0.95, 0.97)])
+    provider = FakeProvider(critiques=[0.7, 0.95])
+    app, run_id, events = await run(settings, provider, renderer, rag=rag)
+
+    assert provider.calls[:2] == ["analyze", "generate"]
+    assert rag.analyses[0].icons == ["check mark"]  # retrieve got the parsed analysis
+    retrieved = of(events, "retrieved")[0]["retrieved"]
+    assert retrieved["components"][0]["name"] == "button"
+    assert app.state.store.load_json(run_id, "retrieved.json") == retrieved
+
+    steps = [(e["step"], e.get("summary")) for e in of(events, "step_finished")]
+    assert steps[1][0] == "retrieve" and steps[1][1].startswith("1 component(s), 1 icon(s)")
+
+    generate_prompt = provider.prompts["generate"][0]
+    assert "<docs>" in generate_prompt and '"@/components/ui/switch"' in generate_prompt
+    assert '"@/components/ui/<name>"' in generate_prompt  # imports rule with the UI library
+    patch_prompt = provider.prompts["patch"][0]
+    assert '"@/components/ui/switch"' in patch_prompt
+    assert "@/components/ui/<name>, @/lib/utils and lucide-react" in patch_prompt
+    assert "every distinct icon" in provider.prompts["analyze"][0]  # analyze v2
+
+
+async def test_without_a_knowledge_base_generation_uses_plain_tailwind(settings):  # noqa: F811
+    provider = FakeProvider(critiques=[0.95])
+    renderer = FakeRenderer(scores=[(0.95, 0.97)])
+    _, _, events = await run(settings, provider, renderer, rag=None)
+
+    assert of(events, "retrieved") == [{"retrieved": None}]
+    retrieve = next(e for e in of(events, "step_finished") if e["step"] == "retrieve")
+    assert retrieve["summary"].startswith("skipped")
+    prompt = provider.prompts["generate"][0]
+    assert "<docs>" not in prompt
+    assert 'only from "react"' in prompt and "@/components/ui" not in prompt
