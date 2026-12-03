@@ -1,8 +1,14 @@
 """The agent loop as a LangGraph graph (PLAN.md §6).
 
-    analyze → extract_tokens → retrieve → generate → render ─┬─ error → repair → render (≤ 2)
-                                                             └─ evaluate → decide ─┬─ patch → render
-                                                                                   └─ finalize
+    analyze → clarify → extract_tokens → retrieve → generate → render ─┬─ error → repair (≤ 2)
+                                                                        └─ evaluate → decide ─┐
+        ┌───────────────────────────────────────────── patch → render … ◄── (more to fix) ───┤
+        └── refine (user feedback on a region) ◄── review ◄── finalize ◄── (stop) ────────────┘
+
+- clarify / review (interactive runs, PLAN.md §6.5): LangGraph interrupts. clarify asks the
+  analysis's high-impact questions before generating; review waits at the end for approve
+  (saved as an example), done, or refine (a region + feedback → a region-scoped patch, then
+  back to review). The run pauses with its state in the checkpointer; the API resumes it.
 
 - extract_tokens: measures the screenshot's colors and, with a design system, maps them to its
   tokens (app/designsys, no LLM). The tokens' theme CSS and components go to every render.
@@ -24,6 +30,7 @@ import operator
 from typing import Annotated, Any, Literal, TypedDict
 
 from langgraph.graph import END, START, StateGraph
+from langgraph.types import interrupt
 
 from app.agent import prompts
 from app.agent.code import extract_code
@@ -33,9 +40,9 @@ from app.agent.schemas import CodeEdits, Critique, LayoutAnalysis
 from app.agent.scoring import combined_score
 from app.designsys.adherence import color_usage
 from app.designsys.palette import as_dicts, map_colors, measure_palette, tokens_context
-from app.images import llm_copy
+from app.images import crop_region, llm_copy
 from app.llm.base import Effort, LLMImage
-from app.rag.examples import examples_context
+from app.rag.examples import examples_context, save_run
 from app.runs.store import iteration_path
 
 EFFORT: dict[str, Effort] = {
@@ -55,7 +62,9 @@ RENDER_ASSETS = ("render.png", "render.html", "diff.png", "score.json")
 # Prompt versions: v2 adds icon descriptions (analyze) and the retrieved context (generate,
 # patch); v3 adds measured colors / design-system tokens and similar past examples. Older
 # versions stay for ablations (v1 = plain-Tailwind baseline).
-PROMPT_VERSION = {"analyze": 2, "generate": 3, "patch": 3}
+# v4 (generate, patch) and v3 (analyze) add the user's clarifications and the questions.
+PROMPT_VERSION = {"analyze": 3, "generate": 4, "patch": 4}
+MAX_QUESTIONS = 3
 
 # Import rules for generated code, with and without the UI library (prompt fragments).
 IMPORTS_WITH_UI = prompts.load("imports_ui").template.strip()
@@ -90,6 +99,9 @@ class AgentState(TypedDict, total=False):
     tokens: dict[str, Any] | None  # measured palette, token mapping, prompt context
     retrieved: dict[str, Any] | None  # RAG result (queries, hits, context); None = no RAG
     ui_library: bool  # generated code may import shadcn/ui + lucide (the knowledge base is on)
+    clarifications: list[dict[str, Any]]  # [{question, answer, default_used}]
+    user_issue: dict[str, Any] | None  # a refinement request from review, as an issue
+    review: str | None  # last review action: approve | done | refine
     next: Literal["patch", "finalize"]
     stop_reason: str | None
 
@@ -118,6 +130,27 @@ def remaining_issues(state: AgentState) -> list[dict[str, Any]]:
         return []
     tried = set(state.get("tried", []))
     return [i for i in best["issues"] if i["title"] not in tried]
+
+
+def _clarifications(state: AgentState) -> str:
+    items = state.get("clarifications") or []
+    if not items:
+        return ""
+    lines = "\n".join(f"- {c['question']} → {c['answer']}" for c in items)
+    return f"The user answered these questions about the design. Follow the answers:\n{lines}"
+
+
+def user_issue(region: dict[str, float], feedback: str) -> dict[str, Any]:
+    """A review refinement in the shape of a critique issue, so `patch` handles both."""
+    return {
+        "title": f"Your feedback: {feedback[:80]}",
+        "category": "other",
+        "severity": "high",
+        "region": region,
+        "observed": "the current render of this region (image 2; close-up in image 4)",
+        "expected": f"what the user asked for: {feedback} (close-up of the original in image 3)",
+        "fix": feedback,
+    }
 
 
 def _docs(retrieved: dict[str, Any] | None, intro: str) -> str:
@@ -165,6 +198,37 @@ def build_graph(ctx: RunContext):  # noqa: C901 - nodes are small closures over 
                 f"{analysis.page_type}"
             )
         return {"analysis": analysis.model_dump()}
+
+    async def clarify(state: AgentState) -> AgentState:
+        if not ctx.interactive:
+            return {}
+        analysis = LayoutAnalysis.model_validate(state["analysis"])
+        questions = [q for q in analysis.questions if q.impact == "high" and len(q.options) >= 2][
+            :MAX_QUESTIONS
+        ]
+        if not questions:
+            return {"clarifications": []}
+        # Pauses the run here; on resume, interrupt() returns the user's answer and the node
+        # runs again from the top (so nothing above this line has side effects).
+        answer = interrupt({"kind": "clarify", "questions": [q.model_dump() for q in questions]})
+        answers = (answer or {}).get("answers") or []
+        clarifications = []
+        for i, q in enumerate(questions):
+            given = answers[i].strip() if i < len(answers) and answers[i] else ""
+            clarifications.append(
+                {
+                    "question": q.question,
+                    "answer": (given or q.default)[:300],
+                    "default_used": not given,
+                }
+            )
+        async with ctx.step("clarify", "Your answers") as info:
+            store.save_json(run_id, "clarifications.json", clarifications)
+            defaults = sum(c["default_used"] for c in clarifications)
+            info["summary"] = f"{len(clarifications)} answer(s)" + (
+                f", {defaults} default" if defaults else ""
+            )
+        return {"clarifications": clarifications}
 
     async def extract_tokens(state: AgentState) -> AgentState:
         label = f'Mapping colors to "{ds.name}" tokens' if ds else "Measuring colors"
@@ -246,6 +310,7 @@ def build_graph(ctx: RunContext):  # noqa: C901 - nodes are small closures over 
                     analysis_json=LayoutAnalysis.model_validate(state["analysis"]).model_dump_json(
                         indent=2
                     ),
+                    clarifications=_clarifications(state),
                     tokens=(state.get("tokens") or {}).get("context", ""),
                     examples=(state.get("retrieved") or {}).get("examples_context", ""),
                     context=_docs(
@@ -400,7 +465,55 @@ def build_graph(ctx: RunContext):  # noqa: C901 - nodes are small closures over 
             },
         }
 
+    def decide_refinement(state: AgentState) -> AgentState:
+        """After a user refinement the user's request wins over the score: the new version is
+        kept if it renders, even when it matches the screenshot less closely."""
+        n = state["iteration"]
+        best = state.get("best")
+        last = state.get("last") if state.get("outcome") == "scored" else None
+        update: AgentState = {}
+        if last is not None:
+            best = {
+                "iteration": n,
+                "score": last["score"],
+                "files": state["files"],
+                "issues": last["issues"],
+                "render_ok": last["render_ok"],
+            }
+            decision, stop = "refined", "Applied your refinement."
+        else:
+            if state.get("outcome") == "no_change":
+                decision = "no_change"
+                stop = "No edit could be applied for your feedback; the version is unchanged."
+            else:
+                decision = "broken"
+                stop = "Your refinement did not render, so the previous version is kept."
+            if best is not None and state.get("files") != best["files"]:
+                update["files"] = best["files"]
+                emit_files(best["files"], best["iteration"])
+        entry = {
+            "iteration": n,
+            "decision": decision,
+            "score": last["score"] if last else None,
+            "best_iteration": best["iteration"] if best else None,
+            "best_score": best["score"] if best else None,
+            "reverted": decision != "refined",
+            "next": "finalize",
+            "stop_reason": stop,
+        }
+        ctx.emit("iteration_finished", entry)
+        return {
+            **update,
+            "best": best,
+            "history": [entry],
+            "next": "finalize",
+            "stop_reason": stop,
+            "user_issue": None,
+        }
+
     async def decide(state: AgentState) -> AgentState:
+        if state.get("user_issue"):
+            return decide_refinement(state)
         n = state["iteration"]
         best = state.get("best")
         stale = state.get("stale", 0)
@@ -471,15 +584,29 @@ def build_graph(ctx: RunContext):  # noqa: C901 - nodes are small closures over 
         n = state["iteration"] + 1
         best = state["best"]
         assert best is not None
-        issues = remaining_issues(state)[:ISSUES_PER_PATCH]
+        requested = state.get("user_issue")
+        issues = [requested] if requested else remaining_issues(state)[:ISSUES_PER_PATCH]
         titles = [i["title"] for i in issues]
-        ctx.emit("iteration_started", {"iteration": n, "kind": "patch", "issues": titles})
-        async with ctx.step("patch", f"Fixing {len(issues)} issue(s)", n) as info:
+        kind = "refine" if requested else "patch"
+        ctx.emit("iteration_started", {"iteration": n, "kind": kind, "issues": titles})
+        label = "Applying your feedback" if requested else f"Fixing {len(issues)} issue(s)"
+        async with ctx.step("patch", label, n) as info:
             best_render = store.load_bytes(run_id, iteration_path(best["iteration"], "render.png"))
             images = [original]
             if best_render is not None:
                 images.append(LLMImage(media_type="image/png", data=llm_copy(best_render)))
-            tried = state.get("tried", [])
+            if requested and best_render is not None:
+                # Close-ups of the selected region: original, then the current render.
+                reference = store.load_bytes(run_id, "reference.png")
+                for png in (reference, best_render):
+                    if png is not None:
+                        images.append(
+                            LLMImage(
+                                media_type="image/png",
+                                data=crop_region(png, requested["region"]),
+                            )
+                        )
+            tried = [] if requested else state.get("tried", [])
             avoid = (
                 "These earlier fixes did not help, so try a different approach for them or "
                 "leave them alone:\n" + "\n".join(f"- {t}" for t in tried) + "\n"
@@ -502,6 +629,7 @@ def build_graph(ctx: RunContext):  # noqa: C901 - nodes are small closures over 
                         PATCH_IMPORTS_WITH_UI if state.get("ui_library") else PATCH_IMPORTS_PLAIN
                     ),
                     tokens=(state.get("tokens") or {}).get("context", "") if ds else "",
+                    clarifications=_clarifications(state),
                     context=_docs(
                         state.get("retrieved"), "\nReference docs for the UI library and icons:"
                     ),
@@ -551,6 +679,36 @@ def build_graph(ctx: RunContext):  # noqa: C901 - nodes are small closures over 
             )
         return {}
 
+    async def review(state: AgentState) -> AgentState:
+        best = state.get("best")
+        if not ctx.interactive or best is None:
+            return {"review": None}
+        decision = interrupt(
+            {"kind": "review", "best_iteration": best["iteration"], "score": best["score"]}
+        )
+        action = (decision or {}).get("action", "done")
+        if action == "refine":
+            feedback = str(decision.get("feedback", "")).strip()
+            ctx.emit("reviewed", {"action": "refine", "feedback": feedback})
+            return {"review": "refine", "user_issue": user_issue(decision["region"], feedback)}
+        saved, note = False, None
+        if action == "approve" and ctx.examples is not None:
+            async with ctx.step("review", "Saving as an example") as info:
+                note = await save_run(
+                    ctx.examples,
+                    store,
+                    run_id,
+                    score=best["score"],
+                    files=best["files"],
+                    design_system_id=ds.id if ds else None,
+                    provider=ctx.provider.name,
+                    model=ctx.provider.model,
+                )
+                saved = True
+                info["summary"] = note or "saved"
+        ctx.emit("reviewed", {"action": action, "saved": saved, "note": note})
+        return {"review": action}
+
     # --- routing --------------------------------------------------------------------------
 
     def after_render(state: AgentState) -> str:
@@ -564,6 +722,7 @@ def build_graph(ctx: RunContext):  # noqa: C901 - nodes are small closures over 
     builder = StateGraph(AgentState)
     for name, node in [
         ("analyze", analyze),
+        ("clarify", clarify),
         ("extract_tokens", extract_tokens),
         ("retrieve", retrieve),
         ("generate", generate),
@@ -573,10 +732,12 @@ def build_graph(ctx: RunContext):  # noqa: C901 - nodes are small closures over 
         ("decide", decide),
         ("patch", patch),
         ("finalize", finalize),
+        ("review", review),
     ]:
         builder.add_node(name, node)
     builder.add_edge(START, "analyze")
-    builder.add_edge("analyze", "extract_tokens")
+    builder.add_edge("analyze", "clarify")
+    builder.add_edge("clarify", "extract_tokens")
     builder.add_edge("extract_tokens", "retrieve")
     builder.add_edge("retrieve", "generate")
     builder.add_edge("generate", "render")
@@ -585,5 +746,8 @@ def build_graph(ctx: RunContext):  # noqa: C901 - nodes are small closures over 
     builder.add_edge("evaluate", "decide")
     builder.add_conditional_edges("decide", lambda s: s["next"], ["patch", "finalize"])
     builder.add_conditional_edges("patch", after_patch, ["render", "decide"])
-    builder.add_edge("finalize", END)
+    builder.add_edge("finalize", "review")
+    builder.add_conditional_edges(
+        "review", lambda s: "patch" if s.get("review") == "refine" else END, ["patch", END]
+    )
     return builder.compile(checkpointer=ctx.checkpointer)

@@ -26,6 +26,7 @@ A screenshot → React/Tailwind code agent. Python (FastAPI + LangGraph) backend
 
 ## Where things are
 - Diff and regions: `renderer/src/diff.ts`; combined score: `backend/app/agent/scoring.py`
+- Human in the loop: `clarify` / `review` nodes in `graph.py` (LangGraph `interrupt()`), resume endpoints in `app/api/runs.py`, start/resume/restart recovery in `app/runs/launcher.py`; UI in `frontend/src/features/hitl/`
 - Agent loop (LangGraph): `backend/app/agent/graph.py` (nodes, routing, stop rules); `pipeline.py` runs it; `context.py` per-run deps; `checkpoint.py` Postgres/memory checkpointer; `edits.py` applies search/replace edits; prompts: `backend/app/agent/prompts/*.v<N>.md` (versions in `graph.py` `PROMPT_VERSION`; v1 = plain-Tailwind baseline)
 - RAG: `backend/app/rag/` (`chunking.py` kb → chunks, `store.py` pgvector + tsvector, `search.py` hybrid + RRF + rerank, `retrieval.py` queries from the analysis → prompt context, `service.py` startup, `ingest.py`, `evaluate.py`); labelled queries in `data/eval/`
 - Design systems: `backend/app/designsys/` (`tokens.py` tokens.json → theme CSS, `colors.py` CSS colors + CIEDE2000, `palette.py` measured colors + token mapping, `components.py` uploaded components → chunks, `adherence.py` token use in code, `service.py` Postgres); API `app/api/design_systems.py`
@@ -46,4 +47,5 @@ A screenshot → React/Tailwind code agent. Python (FastAPI + LangGraph) backend
 - Generated code only runs in the render service or a sandboxed iframe (no `allow-same-origin`).
 - Generated code may import only: react, `@/components/ui/<vendored>`, `@/lib/utils`, `lucide-react`, and its own relative files (including design-system components mounted at `./ds/`).
 - Design-system tokens end up as CSS in the sandbox: validate every value (`tokens.py`); the renderer re-checks `theme_css`.
+- Graph nodes that call `interrupt()` re-run from the top on resume: no side effects before the interrupt.
 - Backend tests use `FakeEmbedder` / `FakeReranker` / `FakeRag` / `FakeImageEmbedder` / `FakeDesignSystems` / `FakeExamples`; RAG store tests use a throwaway Postgres schema (skipped without Postgres).

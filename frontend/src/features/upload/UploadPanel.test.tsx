@@ -24,7 +24,7 @@ describe('UploadPanel', () => {
     fireEvent.change(screen.getByPlaceholderText('auto'), { target: { value: '1280' } })
     fireEvent.click(button)
 
-    expect(onSubmit).toHaveBeenCalledWith(file, { viewportWidth: 1280, designSystemId: undefined })
+    expect(onSubmit).toHaveBeenCalledWith(file, { viewportWidth: 1280, designSystemId: undefined, interactive: true })
     expect(screen.getByAltText('Selected screenshot')).toHaveAttribute('src', 'blob:preview')
   })
 
@@ -39,6 +39,7 @@ describe('UploadPanel', () => {
     expect(onSubmit).toHaveBeenCalledWith(expect.any(File), {
       viewportWidth: undefined,
       designSystemId: 'abc123def456',
+      interactive: true,
     })
   })
 

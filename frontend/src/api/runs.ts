@@ -4,6 +4,7 @@
 export type Viewport = { width: number; height: number }
 export type StepId =
   | 'analyze'
+  | 'clarify'
   | 'extract_tokens'
   | 'retrieve'
   | 'generate'
@@ -12,9 +13,26 @@ export type StepId =
   | 'evaluate'
   | 'patch'
   | 'finalize'
-export type RunStatus = 'running' | 'succeeded' | 'completed_with_errors' | 'failed'
-export type IterationKind = 'generate' | 'patch'
-export type Decision = 'first' | 'improved' | 'regressed' | 'broken' | 'no_change'
+  | 'review'
+export type RunStatus = 'running' | 'awaiting_user' | 'succeeded' | 'completed_with_errors' | 'failed'
+export type IterationKind = 'generate' | 'patch' | 'refine'
+export type Decision = 'first' | 'improved' | 'regressed' | 'broken' | 'no_change' | 'refined'
+
+/** Fractions (0–1) of the screenshot. */
+export type Region = { x: number; y: number; width: number; height: number }
+
+export type ClarifyQuestion = {
+  question: string
+  options: string[]
+  default: string
+  impact: 'high' | 'low'
+  region: Region
+}
+
+/** What a paused (interactive) run waits for. */
+export type Pending =
+  | { kind: 'clarify'; questions: ClarifyQuestion[] }
+  | { kind: 'review'; best_iteration: number; score: number }
 
 export type LLMCall = {
   step: string
@@ -161,6 +179,7 @@ export type RunEvent =
         model: string
         limits?: { max_iterations: number; target_score: number }
         design_system?: { id: string; name: string } | null
+        interactive?: boolean
       }
     >
   | EventOf<'step_started', { step: StepId; label: string; iteration?: number | null }>
@@ -191,6 +210,9 @@ export type RunEvent =
         stop_reason: string | null
       }
     >
+  | EventOf<'awaiting_user', Pending>
+  | EventOf<'resumed', { kind: 'clarify' | 'review' | 'restart'; answers?: string[]; action?: string }>
+  | EventOf<'reviewed', { action: 'approve' | 'done' | 'refine'; saved?: boolean; note?: string | null; feedback?: string }>
   | EventOf<'error', { step: StepId; kind: string; message: string }>
   | EventOf<
       'run_finished',
@@ -218,12 +240,13 @@ export async function ensureOk(res: Response): Promise<Response> {
 
 export async function createRun(
   image: File,
-  options: { viewportWidth?: number; designSystemId?: string } = {},
+  options: { viewportWidth?: number; designSystemId?: string; interactive?: boolean } = {},
 ): Promise<CreateRunResponse> {
   const form = new FormData()
   form.append('image', image)
   if (options.viewportWidth) form.append('viewport_width', String(options.viewportWidth))
   if (options.designSystemId) form.append('design_system_id', options.designSystemId)
+  if (options.interactive) form.append('interactive', 'true')
 
   const res = await ensureOk(await fetch('/api/runs', { method: 'POST', body: form }))
   return (await res.json()) as CreateRunResponse
@@ -254,3 +277,19 @@ export async function fetchRenderHtml(runId: string, iteration: number): Promise
   if (!res.ok) throw new Error(`Could not load the render (HTTP ${res.status})`)
   return res.text()
 }
+
+async function post(path: string, body: unknown): Promise<void> {
+  await ensureOk(
+    await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+  )
+}
+
+/** Answers to the clarify questions, in order; null uses the default. */
+export const answerQuestions = (runId: string, answers: (string | null)[]) =>
+  post(`/api/runs/${runId}/answer`, { answers })
+
+export const refineRegion = (runId: string, region: Region, feedback: string) =>
+  post(`/api/runs/${runId}/refine`, { region, feedback })
+
+/** Ends the review: save=true approves and saves the run as an example. */
+export const approveRun = (runId: string, save: boolean) => post(`/api/runs/${runId}/approve`, { save })

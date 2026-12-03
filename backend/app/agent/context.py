@@ -53,6 +53,7 @@ class RunContext:
     design_system: DesignSystem | None = None  # tokens → theme CSS, components → ./ds/*
     examples: ExampleStore | None = None  # saved runs used as few-shot examples
     max_examples: int = 2
+    interactive: bool = False  # clarify questions + review at the end (LangGraph interrupts)
     total_cost_usd: float = 0.0
     calls: list[LLMCall] = field(default_factory=list)
     current_step: str = "analyze"

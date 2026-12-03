@@ -1,13 +1,11 @@
-import asyncio
 import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 
-from app.agent.pipeline import LoopLimits, RunContext, run_pipeline
 from app.api.deps import (
     ProviderFactory,
     get_bus,
@@ -21,6 +19,13 @@ from app.images import MAX_UPLOAD_BYTES, ImageValidationError, Viewport, normali
 from app.rag.service import Knowledge
 from app.renderer_client import RendererClient
 from app.runs.events import EventBus
+from app.runs.launcher import (
+    RunBusyError,
+    build_context,
+    is_busy,
+    launch,
+    load_design_system,
+)
 from app.runs.models import RunRecord
 from app.runs.store import PUBLIC_ASSETS, RunNotFoundError, RunStore, asset_media_type
 
@@ -61,6 +66,7 @@ async def create_run(
     knowledge: Annotated[Knowledge, Depends(get_knowledge)],
     viewport_width: Annotated[int | None, Form(ge=320, le=1920)] = None,
     design_system_id: Annotated[str | None, Form(pattern=r"^[a-f0-9]{12}$")] = None,
+    interactive: Annotated[bool, Form()] = False,
 ) -> CreateRunResponse:
     if settings.app_mode != "live":
         raise HTTPException(status_code=409, detail="Live runs are disabled (APP_MODE=replay).")
@@ -97,6 +103,7 @@ async def create_run(
             viewport=normalized.viewport,
             original_size=normalized.original_size,
             design_system_id=design_system_id,
+            interactive=interactive,
         )
     )
     store.save_bytes(run_id, "original.png", normalized.original_png)
@@ -118,33 +125,12 @@ async def create_run(
                 "max_iterations": settings.max_iterations,
                 "target_score": settings.target_score,
             },
+            "interactive": interactive,
         },
     )
-    ctx = RunContext(
-        run_id=run_id,
-        provider=provider,
-        renderer=renderer,
-        store=store,
-        bus=bus,
-        llm_image=normalized.llm_png,
-        viewport=normalized.viewport,
-        max_cost_usd=settings.max_run_cost_usd,
-        limits=LoopLimits(
-            max_iterations=settings.max_iterations,
-            target_score=settings.target_score,
-            max_seconds=settings.max_run_seconds,
-            max_cost_usd=settings.max_run_cost_usd,
-        ),
-        checkpointer=getattr(request.app.state, "checkpointer", None),
-        rag=knowledge.rag,
-        design_system=design_system,
-        examples=knowledge.examples,
-        max_examples=settings.max_examples,
-    )
-    task = asyncio.create_task(run_pipeline(ctx), name=f"run-{run_id}")
-    tasks: set[asyncio.Task] = request.app.state.tasks
-    tasks.add(task)
-    task.add_done_callback(tasks.discard)
+    record = store.load_record(run_id)
+    ctx = build_context(request.app, settings, provider, record, design_system=design_system)
+    launch(request.app, ctx)
 
     return CreateRunResponse(run_id=run_id, viewport=normalized.viewport)
 
@@ -198,4 +184,127 @@ async def get_asset(
         path,
         media_type=asset_media_type(name),
         headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"},
+    )
+
+
+# --- human in the loop (PLAN.md §6.5) -------------------------------------------------------
+
+
+class AnswerRequest(BaseModel):
+    """Answers to the clarify questions, in order. A missing or empty answer uses the default."""
+
+    answers: list[str | None] = Field(default_factory=list, max_length=10)
+
+
+class Region(BaseModel):
+    """Fractions (0–1) of the screenshot."""
+
+    x: float = Field(ge=0, le=1)
+    y: float = Field(ge=0, le=1)
+    width: float = Field(gt=0, le=1)
+    height: float = Field(gt=0, le=1)
+
+
+class RefineRequest(BaseModel):
+    region: Region
+    feedback: str = Field(min_length=1, max_length=1000)
+
+
+class ApproveRequest(BaseModel):
+    save: bool = True  # save the run as a few-shot example
+
+
+async def _resume(
+    request: Request,
+    run_id: str,
+    kind: str,
+    value: dict,
+    summary: dict,
+    settings: Settings,
+    provider_factory: ProviderFactory,
+) -> dict:
+    store: RunStore = request.app.state.store
+    record = _load_record_or_404(store, run_id)
+    pending = record.pending or {}
+    if record.status != "awaiting_user" or pending.get("kind") != kind:
+        raise HTTPException(
+            status_code=409,
+            detail=f"The run is not waiting for {'answers' if kind == 'clarify' else 'a review'}.",
+        )
+    if is_busy(request.app, run_id):
+        raise HTTPException(status_code=409, detail="The run is already continuing.")
+    if not settings.server_key_configured:
+        raise HTTPException(status_code=400, detail="No API key is configured to continue.")
+    ctx = build_context(
+        request.app,
+        settings,
+        provider_factory(settings),
+        record,
+        design_system=await load_design_system(request.app, record),
+    )
+    record.status = "running"
+    record.pending = None
+    store.save_record(record)
+    request.app.state.bus.publish(run_id, "resumed", {"kind": kind, **summary})
+    try:
+        launch(request.app, ctx, mode="resume", resume=value)
+    except RunBusyError:
+        raise HTTPException(status_code=409, detail="The run is already continuing.") from None
+    return {"run_id": run_id, "status": "running"}
+
+
+@router.post("/runs/{run_id}/answer")
+async def answer_questions(
+    run_id: str,
+    body: AnswerRequest,
+    request: Request,
+    settings: Annotated[Settings, Depends(get_settings)],
+    provider_factory: Annotated[ProviderFactory, Depends(get_provider_factory)],
+) -> dict:
+    answers = [(a or "").strip()[:300] for a in body.answers]
+    return await _resume(
+        request,
+        run_id,
+        "clarify",
+        {"answers": answers},
+        {"answers": answers},
+        settings,
+        provider_factory,
+    )
+
+
+@router.post("/runs/{run_id}/refine")
+async def refine_region(
+    run_id: str,
+    body: RefineRequest,
+    request: Request,
+    settings: Annotated[Settings, Depends(get_settings)],
+    provider_factory: Annotated[ProviderFactory, Depends(get_provider_factory)],
+) -> dict:
+    region = body.region.model_dump()
+    region["width"] = min(region["width"], 1 - region["x"]) or 0.01
+    region["height"] = min(region["height"], 1 - region["y"]) or 0.01
+    value = {"action": "refine", "region": region, "feedback": body.feedback.strip()}
+    return await _resume(
+        request, run_id, "review", value, {"action": "refine"}, settings, provider_factory
+    )
+
+
+@router.post("/runs/{run_id}/approve")
+async def approve_run(
+    run_id: str,
+    body: ApproveRequest,
+    request: Request,
+    settings: Annotated[Settings, Depends(get_settings)],
+    provider_factory: Annotated[ProviderFactory, Depends(get_provider_factory)],
+) -> dict:
+    action = "approve" if body.save else "done"
+    return await _resume(
+        request,
+        run_id,
+        "review",
+        {"action": action},
+        {"action": action},
+        settings,
+        provider_factory,
     )

@@ -5,6 +5,7 @@ import type {
   RenderInfo,
   Retrieved,
   RunEvent,
+  Pending,
   RunStatus,
   ScoreData,
   StepId,
@@ -50,6 +51,9 @@ export type RunState = {
   analysis: Record<string, unknown> | null
   retrieved: Retrieved | null | undefined // undefined: not retrieved yet; null: RAG was off
   tokens: TokensInfo | null // measured colors and design-system token mapping
+  interactive: boolean
+  pending: Pending | null // what a paused run waits for
+  review: { action: string; saved?: boolean; note?: string | null } | null // last review outcome
   designSystem: { id: string; name: string } | null
   bestIteration: number | null
   bestScore: number | null
@@ -78,9 +82,11 @@ export const initialRunState = (runId: string | null = null): RunState => ({
   limits: null,
   steps: {
     analyze: step('analyze', 'Analyze the screenshot'),
+    clarify: step('clarify', 'Your answers'),
     extract_tokens: step('extract_tokens', 'Measure colors'),
     retrieve: step('retrieve', 'Retrieve component docs'),
     finalize: step('finalize', 'Keep the best version'),
+    review: step('review', 'Save as an example'),
   },
   iterations: [],
   streamingCode: '',
@@ -89,6 +95,9 @@ export const initialRunState = (runId: string | null = null): RunState => ({
   retrieved: undefined,
   tokens: null,
   designSystem: null,
+  interactive: false,
+  pending: null,
+  review: null,
   bestIteration: null,
   bestScore: null,
   stopReason: null,
@@ -113,9 +122,9 @@ const newIteration = (index: number, kind: IterationKind, targets: string[] = []
   reverted: false,
 })
 
-type TopLevelStep = 'analyze' | 'extract_tokens' | 'retrieve' | 'finalize'
-const isTopLevel = (id: StepId): id is TopLevelStep =>
-  id === 'analyze' || id === 'extract_tokens' || id === 'retrieve' || id === 'finalize'
+type TopLevelStep = 'analyze' | 'clarify' | 'extract_tokens' | 'retrieve' | 'finalize' | 'review'
+const TOP_LEVEL: StepId[] = ['analyze', 'clarify', 'extract_tokens', 'retrieve', 'finalize', 'review']
+const isTopLevel = (id: StepId): id is TopLevelStep => TOP_LEVEL.includes(id)
 
 /** LLM call steps that are reported under another step name. */
 const CALL_STEP: Record<string, StepId> = { critique: 'evaluate' }
@@ -171,6 +180,7 @@ export function reduceRun(state: RunState, event: RunEvent): RunState {
         model: event.data.model,
         limits: event.data.limits ?? null,
         designSystem: event.data.design_system ?? null,
+        interactive: event.data.interactive ?? false,
       }
     case 'step_started': {
       const { step: id, label, iteration } = event.data
@@ -192,6 +202,13 @@ export function reduceRun(state: RunState, event: RunEvent): RunState {
     }
     case 'analysis':
       return { ...s, analysis: event.data.analysis }
+    case 'awaiting_user':
+      return { ...s, status: 'awaiting_user', pending: event.data }
+    case 'resumed':
+      // A refinement starts a new iteration; the previous "finished" state no longer applies.
+      return { ...s, status: 'running', pending: null }
+    case 'reviewed':
+      return { ...s, review: event.data }
     case 'tokens':
       return { ...s, tokens: event.data }
     case 'retrieved':

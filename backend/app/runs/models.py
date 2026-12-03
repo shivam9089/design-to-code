@@ -8,7 +8,8 @@ from app.images import Viewport
 
 RUN_ID_PATTERN = re.compile(r"^[a-f0-9]{32}$")
 
-RunStatus = Literal["running", "succeeded", "completed_with_errors", "failed"]
+RunStatus = Literal["running", "awaiting_user", "succeeded", "completed_with_errors", "failed"]
+ACTIVE_STATUSES = ("running", "awaiting_user")
 
 # Event types streamed to the UI (and saved to events.jsonl, which Phase 8 replays).
 EventType = Literal[
@@ -27,6 +28,9 @@ EventType = Literal[
     "tokens",  # {palette, mapping, design_system: {id, name} | None, context}
     "retrieved",  # {retrieved: {queries, components, icons, context, chars, ms} | None}
     "finalized",  # {best_iteration, score, iterations, stop_reason}
+    "awaiting_user",  # {kind: clarify|review, ...} the run is paused for the user
+    "resumed",  # {kind, ...} the user answered; the run continues
+    "reviewed",  # {action: approve|done|refine, saved, note}
     "error",  # {step, kind, message}
     "run_finished",  # {status, total_cost_usd, duration_ms}
 ]
@@ -52,6 +56,9 @@ class RunRecord(BaseModel):
     viewport: Viewport
     original_size: tuple[int, int]
     design_system_id: str | None = None
+    interactive: bool = False  # asks clarifying questions and waits for review at the end
+    pending: dict[str, Any] | None = None  # what the paused run waits for: {kind, ...}
+    active_seconds: float = 0.0  # time spent working, excluding time waiting for the user
     created_at: datetime = Field(default_factory=now)
     finished_at: datetime | None = None
     total_cost_usd: float = 0.0

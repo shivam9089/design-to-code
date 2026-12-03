@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
 import { assetUrl, fetchRenderHtml, iterationAsset, type Viewport } from '../../api/runs.ts'
+import { RegionSelector } from '../hitl/RegionSelector.tsx'
 import { useRunStore } from '../run/runStore.ts'
 import { defaultIteration, type IterationState } from '../run/runState.ts'
 import { DiffView, OverlayView } from './Compare.tsx'
@@ -12,6 +13,9 @@ type Tab = 'preview' | 'overlay' | 'diff' | 'original' | 'code' | 'context' | 'a
 
 function Preview({ runId, viewport, it }: { runId: string; viewport: Viewport; it: IterationState }) {
   const render = it.render
+  const refining = useRunStore((s) => s.refining)
+  const region = useRunStore((s) => s.region)
+  const setRegion = useRunStore((s) => s.setRegion)
   const { ref, scale } = useFitScale(viewport)
   const { data: html, error } = useQuery({
     queryKey: ['render-html', runId, it.index, render?.seq],
@@ -37,9 +41,10 @@ function Preview({ runId, viewport, it }: { runId: string; viewport: Viewport; i
       )}
       <div ref={ref} className="w-full">
         <div
-          className="overflow-hidden rounded-lg border border-slate-200 bg-white"
+          className={`relative overflow-hidden rounded-lg border bg-white ${refining ? 'border-violet-400 ring-2 ring-violet-200' : 'border-slate-200'}`}
           style={{ width: viewport.width * scale, height: viewport.height * scale }}
         >
+          {refining && <RegionSelector region={region} onChange={setRegion} />}
           {html && (
             // No allow-same-origin: generated code can't reach the app's origin, cookies or API.
             <iframe
@@ -94,7 +99,9 @@ export function Viewer() {
   const phase = `${runId}:${shownIndex}:${it?.score ? 'scored' : it?.render ? 'rendered' : streaming ? 'streaming' : 'waiting'}`
   const autoTab: Tab = streaming ? 'code' : it?.score && it.index > 0 ? 'diff' : 'preview'
   const [choice, setChoice] = useState<{ phase: string; tab: Tab } | null>(null)
-  const tab = choice?.phase === phase ? choice.tab : autoTab
+  const refining = state.refining
+  // Refining a region happens on the preview of the version being reviewed.
+  const tab = refining ? 'preview' : choice?.phase === phase ? choice.tab : autoTab
 
   if (!runId || !viewport) {
     return <Empty>Upload a screenshot to start. The result appears here.</Empty>

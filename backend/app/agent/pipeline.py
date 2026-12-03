@@ -2,14 +2,21 @@
 
 The graph (app/agent/graph.py) does the work and streams progress through the event bus.
 This module wraps it: thread id = run id (so a checkpointer can resume it), error handling,
-and the final run record. If the run fails after at least one version was scored, the best
-version is still kept.
+and the run record. If the run fails after at least one version was scored, the best version
+is still kept.
+
+An interactive run pauses at a LangGraph interrupt (clarify, review): the record becomes
+`awaiting_user` with what it waits for in `pending`, and an `awaiting_user` event goes out.
+`mode="resume"` continues it with the user's answer; `mode="continue"` picks up a run that a
+server restart cut off, from its last checkpoint.
 """
 
 import logging
 import time
+from typing import Any, Literal
 
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.types import Command
 
 from app.agent.code import CodeExtractionError
 from app.agent.context import BudgetExceededError, LoopLimits, RunContext
@@ -35,7 +42,28 @@ def _keep_best(ctx: RunContext, best: dict) -> None:
         ctx.emit("file_updated", {"path": path, "content": content, "iteration": best["iteration"]})
 
 
-async def run_pipeline(ctx: RunContext) -> RunStatus:
+def _pause(ctx: RunContext, payload: dict[str, Any], final: dict, session_s: float) -> RunStatus:
+    best = final.get("best")
+    record = ctx.store.load_record(ctx.run_id)
+    record.status = "awaiting_user"
+    record.pending = payload
+    record.active_seconds = round(record.active_seconds + session_s, 3)
+    record.total_cost_usd = round(ctx.total_cost_usd, 6)
+    record.score = best["score"] if best else None
+    record.best_iteration = best["iteration"] if best else None
+    record.iterations = len(final.get("history", []))
+    record.stop_reason = final.get("stop_reason")
+    ctx.store.save_record(record)
+    ctx.emit("awaiting_user", payload)
+    return "awaiting_user"
+
+
+async def run_pipeline(
+    ctx: RunContext,
+    *,
+    mode: Literal["start", "resume", "continue"] = "start",
+    resume: Any = None,
+) -> RunStatus:
     started = time.perf_counter()
     if ctx.checkpointer is None:
         ctx.checkpointer = InMemorySaver()  # needed to read the last state after a failure
@@ -45,8 +73,21 @@ async def run_pipeline(ctx: RunContext) -> RunStatus:
     error_message: str | None = None
     final: dict = {}
 
+    graph_input: Any = {}
+    if mode == "resume":
+        graph_input = Command(resume=resume)
+    elif mode == "continue":
+        snapshot = await graph.aget_state(config)
+        # From the last checkpoint; a run cut off before its first checkpoint starts over.
+        graph_input = None if snapshot.values or snapshot.next else {}
+
     try:
-        final = await graph.ainvoke({}, config)
+        final = await graph.ainvoke(graph_input, config)
+        snapshot = await graph.aget_state(config)
+        if snapshot.interrupts:
+            return _pause(
+                ctx, dict(snapshot.interrupts[0].value), final, time.perf_counter() - started
+            )
         best = final.get("best")
         if best is None:
             status = "failed"
@@ -81,6 +122,8 @@ async def run_pipeline(ctx: RunContext) -> RunStatus:
     best = final.get("best")
     record = ctx.store.load_record(ctx.run_id)
     record.status = status
+    record.pending = None
+    record.active_seconds = round(record.active_seconds + time.perf_counter() - started, 3)
     record.finished_at = now()
     record.total_cost_usd = round(ctx.total_cost_usd, 6)
     record.score = best["score"] if best else None
@@ -98,7 +141,7 @@ async def run_pipeline(ctx: RunContext) -> RunStatus:
             "score": record.score,
             "best_iteration": record.best_iteration,
             "stop_reason": record.stop_reason,
-            "duration_ms": int((time.perf_counter() - started) * 1000),
+            "duration_ms": int(record.active_seconds * 1000),
         },
     )
     return status

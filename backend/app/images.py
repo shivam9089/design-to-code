@@ -44,6 +44,26 @@ def llm_copy(png: bytes) -> bytes:
     return _to_png(img)
 
 
+def crop_region(png: bytes, region: dict[str, float], pad: float = 0.04) -> bytes:
+    """Close-up of a region given in fractions (0–1) of the image, with some context around it.
+    Small regions are upscaled (up to 3×) so details stay legible for the model."""
+    img = Image.open(io.BytesIO(png)).convert("RGB")
+    w, h = img.size
+    x0 = max(0.0, region["x"] - pad) * w
+    y0 = max(0.0, region["y"] - pad) * h
+    x1 = min(1.0, region["x"] + region["width"] + pad) * w
+    y1 = min(1.0, region["y"] + region["height"] + pad) * h
+    box = (int(x0), int(y0), max(int(x0) + 1, round(x1)), max(int(y0) + 1, round(y1)))
+    crop = img.crop(box)
+    scale = min(3.0, 600 / max(crop.size))
+    if scale > 1:
+        crop = crop.resize(
+            (round(crop.width * scale), round(crop.height * scale)), Image.Resampling.LANCZOS
+        )
+    crop.thumbnail((LLM_MAX_EDGE, LLM_MAX_EDGE), Image.Resampling.LANCZOS)
+    return _to_png(crop)
+
+
 def infer_viewport(width: int, height: int, requested_width: int | None = None) -> Viewport:
     """CSS viewport for the render. Very wide images are assumed to be 2x (retina) captures."""
     if requested_width is not None:

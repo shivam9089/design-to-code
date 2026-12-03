@@ -47,7 +47,10 @@ const DECISION: Record<Decision, { label: string; className: string }> = {
   regressed: { label: 'worse · reverted', className: 'bg-amber-50 text-amber-700' },
   broken: { label: 'broken · reverted', className: 'bg-rose-50 text-rose-700' },
   no_change: { label: 'no change', className: 'bg-slate-100 text-slate-500' },
+  refined: { label: 'your refinement', className: 'bg-violet-50 text-violet-700' },
 }
+
+const KIND_LABEL = { generate: 'Generate', patch: 'Patch', refine: 'Refine' } as const
 
 function IterationCard({
   it,
@@ -75,7 +78,7 @@ function IterationCard({
       >
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-semibold">
-            #{it.index} · {it.kind === 'generate' ? 'Generate' : 'Patch'}
+            #{it.index} · {KIND_LABEL[it.kind]}
             {best && <span className="ml-1.5 text-amber-500" title="Best version">★ best</span>}
           </span>
           <span className="flex items-center gap-1.5">
@@ -91,7 +94,8 @@ function IterationCard({
         </div>
         {it.targets.length > 0 && (
           <p className="mt-1 truncate text-[11px] text-slate-500" title={it.targets.join(' · ')}>
-            Fixing: {it.targets.join(' · ')}
+            {it.kind === 'refine' ? '' : 'Fixing: '}
+            {it.targets.join(' · ')}
           </p>
         )}
         <ol className="mt-2 space-y-1.5">
@@ -129,6 +133,7 @@ export function AgentSteps() {
 
       <ol className="mt-3 space-y-3">
         <StepRow step={steps.analyze} />
+        {steps.clarify.status !== 'pending' && <StepRow step={steps.clarify} />}
         {steps.extract_tokens.status !== 'pending' && <StepRow step={steps.extract_tokens} />}
         {steps.retrieve.status !== 'pending' && <StepRow step={steps.retrieve} />}
       </ol>
@@ -169,9 +174,15 @@ export function AgentSteps() {
       {steps.finalize.status !== 'pending' && (
         <ol className="mt-4 space-y-3">
           <StepRow step={steps.finalize} />
+          {steps.review.status !== 'pending' && <StepRow step={steps.review} />}
         </ol>
       )}
 
+      {status === 'awaiting_user' && (
+        <p className="mt-3 rounded-md bg-violet-50 p-2 text-xs text-violet-800" role="status">
+          Paused: waiting for you {state.pending?.kind === 'clarify' ? 'to answer the questions' : 'to review the result'}.
+        </p>
+      )}
       {stopReason && status !== 'running' && (
         <p className="mt-3 rounded-md bg-slate-50 p-2 text-xs text-slate-600">Stopped: {stopReason}</p>
       )}

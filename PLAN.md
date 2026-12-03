@@ -215,6 +215,7 @@ class AgentState(TypedDict):
 
 - Uses LangGraph `interrupt()` with a **Postgres checkpointer**, so runs pause and resume, even across server restarts.
 - 3 interrupt types: **clarify** (ambiguity), **refine** (the user selects a region and types feedback, and the graph jumps to `patch` with that region), **approve** (final acceptance before saving to the knowledge base).
+- **As built (Phase 6):** two interrupt nodes, `clarify` (after analyze) and `review` (after finalize); refine and approve are the review's answers (refine → region-scoped `patch` → back to review). Runs opt in with `interactive`; paused runs are `awaiting_user` in the run record; a restart continues in-flight runs from their last Postgres checkpoint.
 
 ---
 

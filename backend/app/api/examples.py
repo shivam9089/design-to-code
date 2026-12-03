@@ -4,9 +4,8 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 
-from app.agent.schemas import LayoutAnalysis
 from app.api.deps import get_knowledge, get_store
-from app.rag.examples import ExampleStore
+from app.rag.examples import ExampleStore, save_run
 from app.rag.service import Knowledge
 from app.runs.store import RunNotFoundError, RunStore
 
@@ -44,29 +43,24 @@ async def save_example(
         record = store.load_record(run_id)
     except RunNotFoundError:
         raise HTTPException(status_code=404, detail="Run not found.") from None
-    if record.status == "running":
-        raise HTTPException(status_code=409, detail="The run is still running.")
-    analysis = store.load_json(run_id, "analysis.json")
+    if record.status in ("running", "awaiting_user"):
+        raise HTTPException(status_code=409, detail="The run is not finished.")
     files = store.load_json(run_id, "files.json")
-    image = store.load_bytes(run_id, "reference.png")
-    if record.score is None or not files or not analysis or image is None:
+    if record.score is None or not files:
         raise HTTPException(status_code=409, detail="The run has no scored version to save.")
-    await examples.save(
-        run_id=run_id,
-        image_png=image,
-        analysis=LayoutAnalysis.model_validate(analysis),
-        files=files,
-        score=record.score,
-        design_system_id=record.design_system_id,
-        provider=record.provider,
-        model=record.model,
-    )
-    note = (
-        None
-        if record.score >= examples.min_score
-        else f"Saved, but runs are only used as examples from a score of "
-        f"{round(examples.min_score * 100)}% (this one: {round(record.score * 100)}%)."
-    )
+    try:
+        note = await save_run(
+            examples,
+            store,
+            run_id,
+            score=record.score,
+            files=files,
+            design_system_id=record.design_system_id,
+            provider=record.provider,
+            model=record.model,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from None
     return {"run_id": run_id, "score": record.score, "note": note}
 
 

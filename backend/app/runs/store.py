@@ -80,6 +80,16 @@ class RunStore:
             raise RunNotFoundError(run_id)
         return RunRecord.model_validate_json(path.read_text())
 
+    def list_records(self) -> list[RunRecord]:
+        """Every run on disk (skips folders without a readable run.json)."""
+        records = []
+        for path in sorted(self.root.glob("*/run.json")):
+            try:
+                records.append(RunRecord.model_validate_json(path.read_text()))
+            except ValueError:
+                continue
+        return records
+
     # --- files ------------------------------------------------------------
     def save_bytes(self, run_id: str, name: str, data: bytes) -> None:
         path = self.run_dir(run_id) / name

@@ -9,9 +9,11 @@ from app import __version__
 from app.agent.checkpoint import open_checkpointer
 from app.api import design_systems, examples, health, runs
 from app.core.config import get_settings
+from app.llm.registry import get_provider
 from app.rag.service import open_knowledge
 from app.renderer_client import RendererClient
 from app.runs.events import EventBus
+from app.runs.launcher import recover_runs
 from app.runs.store import RunStore
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -30,6 +32,8 @@ async def lifespan(app: FastAPI):
         )
         app.state.knowledge = await open_knowledge(settings, stack)
         app.state.rag = app.state.knowledge.rag
+        # Continue runs a restart interrupted (Postgres checkpoints); paused ones keep waiting.
+        await recover_runs(app, settings, get_provider)
         yield
         # Cancel runs still in flight on shutdown (before the checkpointer closes).
         for task in list(app.state.tasks):

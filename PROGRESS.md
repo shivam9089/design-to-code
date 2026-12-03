@@ -5,7 +5,7 @@
 
 ## Current status
 
-- **Current phase:** Phase 5 ✅ done (design systems + token mapping + past generations as few-shot examples, verified live and in Docker). Phase 6 (human-in-the-loop) is next.
+- **Current phase:** Phase 6 ✅ done (human-in-the-loop: clarify questions, review with approve/refine a region, resume after restarts; verified live in Docker). Phase 7 (evals and observability) is next.
 - **Next step:** see "Next up" below
 - **Blockers:**
   - None for local work. OrbStack installed 2026-12-03 (Docker 29.8.2, Compose 5.5.0); pgvector 0.8.7 is enabled in the `d2c` database.
@@ -21,7 +21,7 @@
 | 3. Agent loop (LangGraph) | ✅ done |
 | 4. RAG (component docs) | ✅ done |
 | 5. Design systems + past generations | ✅ done |
-| 6. Human-in-the-loop | ⬜ |
+| 6. Human-in-the-loop | ✅ done |
 | 7. Evals and observability | ⬜ |
 | 8. Demo mode (replay) + BYOK | ⬜ |
 | 9. OpenAI adapter | ⬜ |
@@ -140,6 +140,28 @@ All three reached the 90 % target on the first version. Score differences of a f
 
 **Known limits:** matching short phrases ("metric card") to DS components fails with the local models: the reranker scored StatCard below PlanCard, and vector cosine does not separate either ("status badge" → StatCard 0.665 vs "Brand Logo" → Pill 0.683). Hence every DS component's usage goes into the prompt and the generating model picks. In the live run it still preferred shadcn `Badge` styled with tokens over the DS `Pill`. Colors of very small elements (sidebar active text) are below the measured palette's 0.1 % floor and stay vision estimates. Web fonts in tokens don't load (no network in the sandbox).
 
+### Phase 6 tasks
+
+- [x] Analysis v3 asks multiple-choice `questions` (options, default, impact, region) about ambiguities that would change the build
+- [x] `clarify` node (interactive runs): LangGraph `interrupt()` with the high-impact questions (≤ 3); answers (or defaults) → `clarifications.json` and prompts v4 (generate/patch)
+- [x] `review` node after finalize: interrupt → approve (saves the run as an example via the same `save_run` as the button), done, or refine (region + feedback → a region-scoped `patch` with close-ups of the region in the original and the render, then back to review). A refinement is kept even when it lowers the score; a broken one is reverted.
+- [x] Pipeline: a paused run is `awaiting_user` with `pending` in the record + an `awaiting_user` event; resume with `Command(resume=…)`; active time excludes waiting; cost carries over
+- [x] API: `interactive` form field; `POST /runs/{id}/answer`, `/refine`, `/approve` (409 unless the run waits for that; one resume at a time)
+- [x] `app/runs/launcher.py`: one place builds a run's context for start / resume / restart; `recover_runs()` at startup continues runs a restart cut off (Postgres checkpoints), keeps paused ones waiting, and closes them with in-memory checkpoints
+- [x] Event bus: keeps numbering from the events on disk after a restart; streams of paused runs stay open
+- [x] UI: "Ask me and let me review" option (on by default); questions panel (region thumbnail, options, "Other", use suggestions); review bar (Approve and save / Refine a region / Done); drag-to-select region on the preview + feedback; "Refine" iterations and "your refinement" decisions in the timeline; paused state in the agent panel
+- [x] Tests: 150 backend (+11: pause/answer/defaults, approve/done, refine keeps the user's version, endpoint state checks, restart continue/close, event numbering), 25 renderer, 28 frontend (+8)
+
+**Live (Docker, Postgres checkpointer, Gemini free tier, $0):**
+- Restart mid-run: `docker compose restart backend` while `generate` was running → startup log "continued: 1", the run resumed at `generate` (analysis not repeated) and finished at 89 %; 64 events, numbering unbroken.
+- Review + refine (pricing.png, interactive): no questions (clear design) → review at 86 % → dragged a box on the headline, "Make the headline teal" → only the headline changed; kept as best at 85 % (user wins over score) → Approve and save → saved as an example. Active time 200 s (waiting excluded).
+- Clarify (synthetic billing page with an open dropdown): analysis asked "Should the payment method dropdown be open by default?" → answered "closed" → rendered closed, 90 %.
+- Paused across a restart: run waiting at clarify, backend restarted → "waiting: 1" → answered after the restart → reached review at 92 %.
+
+**Bug found in Chrome:** the drag layer sat under the preview iframe (the iframe's CSS transform creates a stacking context), so selections did nothing; fixed with `z-10`.
+
+**Known limits:** time spent in a step that a restart interrupts isn't counted in `active_seconds`; the step re-runs (one repeated LLM call). Starting a new run while one is paused is allowed and leaves the paused one waiting.
+
 ## Decisions log
 
 | Date | Decision |
@@ -167,6 +189,9 @@ All three reached the 90 % target on the first version. Score differences of a f
 | 2026-12-04 | Token mapping is deterministic (pixel histogram + CIEDE2000), not an LLM call: free, exact, testable. |
 | 2026-12-04 | Past generations are saved explicitly ("Save as example") until Phase 6 approval does it; only examples with score ≥ 0.85 are used. |
 | 2026-12-04 | Prompts v3 for generate/patch (tokens, examples, DS styling rule); v2 kept for ablations. |
+| 2026-12-04 | Phase 6: HITL is per run (`interactive`), on by default in the UI and off in the API, so scripted runs and the Phase 7 benchmark never wait. |
+| 2026-12-04 | A user refinement overrides the score-based regression guard: the user's version is kept if it renders. |
+| 2026-12-04 | Clarify questions come from the analysis call itself (structured `questions`), not an extra LLM call. |
 | 2026-12-02 | Gemini adapter uses the SDK's Interactions API (`client.aio.interactions.create`, google-genai 3.6.1), the API Google's docs now use. Free-tier calls are costed at $0; Google may use free-tier content, so only sample designs go there. |
 
 ## Session log
@@ -208,6 +233,9 @@ All three reached the 90 % target on the first version. Score differences of a f
 - Verified in Chrome (Library page, Context tab with token table and similar runs; no console errors) and in Docker (renderer 0.5.0 theme CSS, DS + examples in Postgres, CLIP search in the container).
 - Tests: 139 backend, 25 renderer, 20 frontend; ruff/lint/typecheck/build clean.
 
+### 2026-12-04: Session 3 (continued, Phase 6)
+- Built clarify/review interrupts, region refinement, resume endpoints and restart recovery (see Phase 6 tasks). Verified in Chrome and with container restarts; fixed the drag layer stacking bug found there.
+- Tests: 150 backend, 25 renderer, 28 frontend; ruff/lint/typecheck/build clean.
+
 ## Next up
-1. Phase 6: human-in-the-loop. Clarify interrupts (`analysis.ambiguities` → LangGraph `interrupt()`), click-to-refine (region + feedback → region-scoped patch), approval at finalize (Approve and save calls the same code as "Save as example"). Resume after a server restart via the Postgres checkpointer.
-2. Phase 7 items collected so far: RAG on/off, DS on/off and examples on/off ablations; reranker calibration (shadcn and DS component matching); measure token use across the benchmark.
+1. Phase 7: evals and observability. Benchmark set (10–20 screenshots incl. the samples), batch runner (non-interactive), ablations (RAG on/off, design system on/off, examples on/off, prompt versions), evals dashboard, Langfuse traces, cost tracking. Collected so far: reranker calibration for shadcn and DS component matching; token use across the benchmark.

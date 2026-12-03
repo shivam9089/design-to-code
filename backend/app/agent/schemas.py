@@ -41,6 +41,16 @@ class TypographyToken(Strict):
     family_hint: str
 
 
+class ClarifyQuestion(Strict):
+    """A multiple-choice question for the user about something the screenshot leaves open."""
+
+    question: str  # e.g. "Is the 'Monthly / Yearly' control a toggle switch or two tabs?"
+    options: list[str]  # 2–4 short answers
+    default: str  # the most likely option (used when the user skips the question)
+    impact: Literal["high", "low"]  # high: the answer changes what gets built
+    region: BBox  # where it is, as fractions of the screenshot
+
+
 class LayoutAnalysis(Strict):
     summary: str
     page_type: str
@@ -54,6 +64,8 @@ class LayoutAnalysis(Strict):
     # the retrieve step can look up a matching icon name.
     icons: list[str]
     ambiguities: list[str]
+    # Ambiguities worth asking the user about (interactive runs ask the high-impact ones).
+    questions: list[ClarifyQuestion]
 
 
 # --- Critique (evaluate step) -------------------------------------------------------------

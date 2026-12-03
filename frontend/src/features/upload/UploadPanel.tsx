@@ -4,7 +4,7 @@ import type { DesignSystemSummary } from '../../api/library.ts'
 const ACCEPTED = ['image/png', 'image/jpeg', 'image/webp']
 const MAX_BYTES = 10 * 1024 * 1024
 
-export type RunOptions = { viewportWidth?: number; designSystemId?: string }
+export type RunOptions = { viewportWidth?: number; designSystemId?: string; interactive?: boolean }
 
 type Props = {
   busy: boolean
@@ -17,6 +17,7 @@ export function UploadPanel({ busy, onSubmit, designSystems = [] }: Props) {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [width, setWidth] = useState('')
   const [designSystemId, setDesignSystemId] = useState('')
+  const [interactive, setInteractive] = useState(true)
   const [dragging, setDragging] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -119,11 +120,26 @@ export function UploadPanel({ busy, onSubmit, designSystems = [] }: Props) {
         </span>
       </label>
 
+      <label className="flex items-start gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={interactive}
+          onChange={(e) => setInteractive(e.target.checked)}
+          className="mt-0.5"
+        />
+        <span>
+          <span className="text-slate-700">Ask me and let me review</span>
+          <span className="block text-xs text-slate-400">
+            Questions about unclear parts first; approve or refine regions at the end.
+          </span>
+        </span>
+      </label>
+
       <button
         type="button"
         disabled={!file || busy || widthInvalid}
         onClick={() =>
-          file && onSubmit(file, { viewportWidth: parsedWidth, designSystemId: designSystemId || undefined })
+          file && onSubmit(file, { viewportWidth: parsedWidth, designSystemId: designSystemId || undefined, interactive })
         }
         className="w-full rounded-lg bg-indigo-600 px-4 py-2.5 font-medium text-white transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:bg-slate-300"
       >

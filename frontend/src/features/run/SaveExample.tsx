@@ -8,7 +8,7 @@ export function SaveExample() {
   const status = useRunStore((s) => s.status)
   const bestScore = useRunStore((s) => s.bestScore)
   const queryClient = useQueryClient()
-  const finished = runId !== null && status !== 'running' && status !== 'idle' && bestScore !== null
+  const finished = runId !== null && status !== 'running' && status !== 'idle' && status !== 'awaiting_user' && bestScore !== null
 
   const snapshot = useQuery({
     queryKey: ['run', runId],

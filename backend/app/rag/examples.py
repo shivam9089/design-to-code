@@ -15,7 +15,7 @@ import threading
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from psycopg import sql
 from psycopg.types.json import Jsonb
@@ -23,6 +23,9 @@ from psycopg_pool import AsyncConnectionPool
 
 from app.agent.schemas import LayoutAnalysis
 from app.rag.embeddings import Embedder
+
+if TYPE_CHECKING:
+    from app.runs.store import RunStore
 
 TABLE = "generations"
 IMAGE_WEIGHT = 0.7
@@ -306,6 +309,41 @@ class ExampleStore:
         async with self.pool.connection() as conn:
             cur = await conn.execute(sql.SQL("SELECT count(*) FROM {}").format(self._t))
             return int((await cur.fetchone())[0])
+
+
+async def save_run(
+    examples: "ExampleStore",
+    store: "RunStore",
+    run_id: str,
+    *,
+    score: float,
+    files: dict[str, str],
+    design_system_id: str | None,
+    provider: str,
+    model: str,
+) -> str | None:
+    """Saves a run's final version as an example. Returns a note when it is saved but too low
+    scoring to be used. Raises ValueError when the run lacks what an example needs."""
+    analysis = store.load_json(run_id, "analysis.json")
+    image = store.load_bytes(run_id, "reference.png")
+    if not analysis or image is None or not files:
+        raise ValueError("The run has no scored version to save.")
+    await examples.save(
+        run_id=run_id,
+        image_png=image,
+        analysis=LayoutAnalysis.model_validate(analysis),
+        files=files,
+        score=score,
+        design_system_id=design_system_id,
+        provider=provider,
+        model=model,
+    )
+    if score >= examples.min_score:
+        return None
+    return (
+        f"Saved, but runs are only used as examples from a score of "
+        f"{round(examples.min_score * 100)}% (this one: {round(score * 100)}%)."
+    )
 
 
 def examples_context(examples: list[Example], budget_chars: int = MAX_EXAMPLE_CHARS) -> str:

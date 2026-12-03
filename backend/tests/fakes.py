@@ -1,5 +1,6 @@
 """Test doubles: a scripted LLM provider and renderer, so tests never call real services."""
 
+import asyncio
 import base64
 import io
 from collections.abc import Sequence
@@ -65,6 +66,7 @@ def sample_analysis() -> LayoutAnalysis:
         spacing_and_shape="8px rhythm, rounded-lg cards",
         icons=["check mark"],
         ambiguities=[],
+        questions=[],
     )
 
 
@@ -121,7 +123,12 @@ class FakeProvider:
         patches: Sequence[CodeEdits] | None = None,
         repairs: Sequence[CodeEdits] | None = None,
         errors: dict[str, tuple[int | None, Exception]] | None = None,
+        analysis: LayoutAnalysis | None = None,
+        gate: "asyncio.Event | None" = None,
     ):
+        self.analysis = analysis
+        self.gate = gate  # generate waits for it (to simulate a server stopping mid-run)
+        self.images: dict[str, list[int]] = {}  # step → number of images per call
         self.answer = answer
         self.structured_error = structured_error
         self.critiques = list(critiques)
@@ -156,12 +163,13 @@ class FakeProvider:
     ) -> tuple[T, LLMCall]:
         self.calls.append(step)
         self.prompts.setdefault(step, []).append(prompt)
+        self.images.setdefault(step, []).append(len(images))
         if self.structured_error:
             raise self.structured_error
         self._maybe_fail(step)
         n = self._count(step)
         if schema is LayoutAnalysis:
-            result = sample_analysis()
+            result = self.analysis or sample_analysis()
         elif schema is Critique:
             c = self._pick(self.critiques, n - 1)
             result = c if isinstance(c, Critique) else critique(c)
@@ -186,6 +194,8 @@ class FakeProvider:
         self.calls.append(step)
         self.prompts.setdefault(step, []).append(prompt)
         self._maybe_fail(step)
+        if self.gate is not None and step == "generate":
+            await self.gate.wait()
         if on_text:
             for i in range(0, len(self.answer), 20):
                 await on_text(self.answer[i : i + 20])
@@ -351,9 +361,15 @@ class FakeDesignSystems:
 class FakeExamples:
     """Stands in for ExampleStore in agent-loop tests."""
 
+    min_score = 0.85
+
     def __init__(self, examples=()):
         self.examples = list(examples)
         self.queries = []
+        self.saved = []
+
+    async def save(self, **kwargs):
+        self.saved.append(kwargs)
 
     async def similar(self, image_png, analysis, *, k=2, exclude_run_id=None, **_):
         self.queries.append((analysis, k, exclude_run_id))

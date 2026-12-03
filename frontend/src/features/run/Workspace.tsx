@@ -3,6 +3,8 @@ import { useEffect } from 'react'
 import { listDesignSystems } from '../../api/library.ts'
 import { createRun } from '../../api/runs.ts'
 import { type RunOptions, UploadPanel } from '../upload/UploadPanel.tsx'
+import { ClarifyPanel } from '../hitl/ClarifyPanel.tsx'
+import { ReviewBar } from '../hitl/ReviewBar.tsx'
 import { Viewer } from '../viewer/Viewer.tsx'
 import { AgentSteps } from './AgentSteps.tsx'
 import { SaveExample } from './SaveExample.tsx'
@@ -60,7 +62,9 @@ export function Workspace() {
         <AgentSteps />
         <SaveExample />
       </aside>
-      <main className="min-w-0">
+      <main className="min-w-0 space-y-4">
+        <ClarifyPanel />
+        <ReviewBar />
         <Viewer />
       </main>
     </div>
