@@ -5,10 +5,10 @@
 
 ## Current status
 
-- **Current phase:** Phase 3 ✅ built (LangGraph agent loop); Postgres checkpointer verification waits on OrbStack. Phase 4 (RAG) is next.
+- **Current phase:** Phase 3 ✅ done and verified in Docker (Postgres checkpointer included). Phase 4 (RAG) is next.
 - **Next step:** see "Next up" below
 - **Blockers:**
-  - Docker is not installed. The user chose **OrbStack** (2026-12-02) and is installing it. Needed to verify the Postgres checkpointer test (currently skipped) and `docker compose up`, and for pgvector in Phase 4.
+  - None for local work. OrbStack installed 2026-12-03 (Docker 29.8.2, Compose 5.5.0); pgvector 0.8.7 is enabled in the `d2c` database.
   - No `ANTHROPIC_API_KEY` (only needed later, for Claude benchmarks and demo recordings).
 
 ## Phase checklist
@@ -18,7 +18,7 @@
 | 0. Setup | ✅ done (Docker build unverified) |
 | 1. One-shot generation (+ LLM provider interface) | ✅ done (live on Gemini; Claude adapter not yet run live) |
 | 2. Diff and scoring | ✅ done |
-| 3. Agent loop (LangGraph) | ✅ built (Postgres checkpointer unverified until OrbStack) |
+| 3. Agent loop (LangGraph) | ✅ done |
 | 4. RAG (component docs) | ⬜ |
 | 5. Design systems + past generations | ⬜ |
 | 6. Human-in-the-loop | ⬜ |
@@ -40,7 +40,7 @@
 - [x] CI workflow (`.github/workflows/ci.yml`). Runs once the repo is pushed to GitHub.
 - [x] Git repo initialized + Phase 0 commit
 - [x] Verified locally: all tests pass; backend ↔ renderer health check works; frontend proxy `/api` → backend works
-- [ ] Verify `docker compose up --build` once Docker is installed
+- [x] Verify `docker compose up --build` (2026-12-03: all 4 services healthy)
 
 ### Phase 1 tasks
 
@@ -85,7 +85,7 @@
 - [x] Tests: 65 backend (+1 Postgres test skipped without a database), 12 frontend
 - [x] Live run on Gemini free tier (`pricing.png`, run `9977907a…`): 3 iterations in 2.8 min, $0. Scores 85.0 % → 85.6 % (improved) → 85.0 % (regressed, reverted); stopped on "no real improvement"; best = iteration 1. A first attempt failed because both free models were overloaded, which led to the in-stream error mapping + busy retry.
 - [x] UI checked in Chrome with a scripted backend: timeline, "no change" iteration, stop reason, Diff tab critique list; no console errors
-- [ ] Verify the Postgres checkpointer test and `docker compose up` (after OrbStack)
+- [x] Verify the Postgres checkpointer test and `docker compose up` (2026-12-03: 66 backend tests pass, none skipped; a containerized live run wrote 12 checkpoints to Postgres)
 - [ ] Resume interrupted runs after a backend restart (needs Postgres; planned with HITL in Phase 6)
 - [ ] Benchmark "score improves across iterations on 3 sample screenshots" (only 1 sample design so far; more samples come with the Phase 7 benchmark)
 
@@ -137,6 +137,11 @@
 - Built the LangGraph loop, checkpointer selection, per-iteration artifacts, iteration timeline UI.
 - Live Gemini run: loop works end to end (see Phase 3 notes). Tests: 65 backend (+1 skipped), 18 renderer, 12 frontend.
 
+### 2026-12-03: Session 2 (OrbStack verification)
+- OrbStack installed by the user. `docker compose up -d postgres` → healthy, pgvector 0.8.7.
+- `uv run pytest`: 66 passed, 0 skipped (Postgres checkpointer test now runs).
+- `docker compose up --build`: postgres, renderer, backend, frontend all healthy; backend reports `checkpointer: postgres`; frontend (nginx, :5173) proxies `/api`.
+- Live run in containers (`194a206f…`, gemini-3.8-flash, $0): 2 iterations, best #1 at 86.5%, stopped "No issues left to try"; 12 checkpoints in Postgres for its thread.
+
 ## Next up
-1. When OrbStack is installed: `docker compose up -d postgres`, run `uv run pytest` (the Postgres checkpointer test runs), then `docker compose up --build` for the whole stack.
-2. Phase 4: RAG (pgvector schema, ingestion CLI for component docs, hybrid search + RRF + rerank, `retrieve` node, retrieved-context drawer).
+1. Phase 4: RAG (pgvector schema, ingestion CLI for component docs, hybrid search + RRF + rerank, `retrieve` node, retrieved-context drawer).
