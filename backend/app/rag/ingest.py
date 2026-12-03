@@ -55,13 +55,11 @@ async def ingest(
         await store.upsert(batch, embeddings, embedder.name)
         progress(f"  embedded {min(start + BATCH, len(changed))}/{len(changed)}")
 
-    # Stale chunks: only within the libraries being ingested, so --only never deletes others.
+    # Stale chunks: only within the libraries being ingested, so --only never deletes others,
+    # and uploaded design systems (library "ds:<id>", not in data/kb) are never touched.
     current = {c.id for c in chunks}
-    stale = [
-        cid
-        for cid in stored
-        if cid not in current and (libraries is None or cid.split("/", 1)[0] in libraries)
-    ]
+    scope = libraries if libraries is not None else {c.library for c in chunks}
+    stale = [cid for cid in stored if cid not in current and cid.split("/", 1)[0] in scope]
     await store.delete(stale)
     return IngestReport(
         total=len(chunks),
@@ -94,6 +92,12 @@ async def main() -> None:
         print(f"Embedding with {embedder.name} ({embedder.dim} dims)…")
         report = await ingest(store, embedder, chunks, libraries=libraries)
         print(report)
+        if args.rebuild:
+            from app.designsys.service import DesignSystemService
+
+            designs = DesignSystemService(pool, store, embedder)
+            await designs.ensure_schema()
+            print(f"Re-indexed design systems: {await designs.reindex_all()} chunks")
     finally:
         await pool.close()
 

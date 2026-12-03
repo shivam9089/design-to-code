@@ -129,6 +129,7 @@ export function AgentSteps() {
 
       <ol className="mt-3 space-y-3">
         <StepRow step={steps.analyze} />
+        {steps.extract_tokens.status !== 'pending' && <StepRow step={steps.extract_tokens} />}
         {steps.retrieve.status !== 'pending' && <StepRow step={steps.retrieve} />}
       </ol>
 

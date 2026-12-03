@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { fetchHealth } from './api/health.ts'
+import { LibraryPage } from './features/library/LibraryPage.tsx'
 import { Workspace } from './features/run/Workspace.tsx'
 import { StatusPage } from './features/status/StatusPage.tsx'
 
@@ -39,14 +40,22 @@ export default function App() {
     <div className="min-h-screen bg-white text-slate-900">
       <header className="border-b border-slate-200">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3">
-          <a href="#" className="font-semibold tracking-tight">
-            Design-to-Code Agent
-          </a>
+          <nav className="flex items-center gap-6">
+            <a href="#" className="font-semibold tracking-tight">
+              Design-to-Code Agent
+            </a>
+            <a
+              href="#library"
+              className={`text-sm ${hash === '#library' ? 'font-medium text-indigo-700' : 'text-slate-500 hover:text-slate-700'}`}
+            >
+              Library
+            </a>
+          </nav>
           <HealthBadge />
         </div>
       </header>
       <div className="mx-auto max-w-7xl px-6 py-8">
-        {hash === '#status' ? <StatusPage /> : <Workspace />}
+        {hash === '#status' ? <StatusPage /> : hash === '#library' ? <LibraryPage /> : <Workspace />}
       </div>
     </div>
   )

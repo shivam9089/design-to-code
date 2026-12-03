@@ -1,17 +1,22 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react'
+import type { DesignSystemSummary } from '../../api/library.ts'
 
 const ACCEPTED = ['image/png', 'image/jpeg', 'image/webp']
 const MAX_BYTES = 10 * 1024 * 1024
 
+export type RunOptions = { viewportWidth?: number; designSystemId?: string }
+
 type Props = {
   busy: boolean
-  onSubmit: (file: File, viewportWidth?: number) => void
+  onSubmit: (file: File, options: RunOptions) => void
+  designSystems?: DesignSystemSummary[]
 }
 
-export function UploadPanel({ busy, onSubmit }: Props) {
+export function UploadPanel({ busy, onSubmit, designSystems = [] }: Props) {
   const [file, setFile] = useState<File | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [width, setWidth] = useState('')
+  const [designSystemId, setDesignSystemId] = useState('')
   const [dragging, setDragging] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -94,10 +99,32 @@ export function UploadPanel({ busy, onSubmit }: Props) {
         </span>
       </label>
 
+      <label className="block text-sm">
+        <span className="text-slate-600">Design system</span>
+        <select
+          value={designSystemId}
+          onChange={(e) => setDesignSystemId(e.target.value)}
+          className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm"
+        >
+          <option value="">None (match the screenshot's own colors)</option>
+          {designSystems.map((ds) => (
+            <option key={ds.id} value={ds.id}>
+              {ds.name} · {ds.colors} colors
+              {ds.components.length ? ` · ${ds.components.length} components` : ''}
+            </option>
+          ))}
+        </select>
+        <span className="mt-1 block text-xs text-slate-400">
+          Its tokens and components are used for the code. <a href="#library" className="underline">Manage</a>
+        </span>
+      </label>
+
       <button
         type="button"
         disabled={!file || busy || widthInvalid}
-        onClick={() => file && onSubmit(file, parsedWidth)}
+        onClick={() =>
+          file && onSubmit(file, { viewportWidth: parsedWidth, designSystemId: designSystemId || undefined })
+        }
         className="w-full rounded-lg bg-indigo-600 px-4 py-2.5 font-medium text-white transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:bg-slate-300"
       >
         {busy ? 'Generating…' : 'Generate code'}

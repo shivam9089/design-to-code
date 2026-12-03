@@ -48,7 +48,7 @@ async def evaluate(search: HybridSearch, queries: list[dict], mode: Mode) -> Mod
         rank = next((i for i, h in enumerate(hits, 1) if h.component in q["relevant"]), None)
         hits_at_k.append((q["library"], rank is not None, 1 / rank if rank else 0.0))
         if rank is None:
-            misses.append(f'{q["query"]} → got {", ".join(h.component for h in hits[:3])}')
+            misses.append(f"{q['query']} → got {', '.join(h.component for h in hits[:3])}")
 
     def summary(rows: list[tuple[str, bool, float]]) -> tuple[float, float]:
         return (sum(r[1] for r in rows) / len(rows), sum(r[2] for r in rows) / len(rows))
@@ -83,9 +83,7 @@ def report(results: list[ModeResult], n: int, embed: str, rerank: str) -> str:
         per_lib = " | ".join(
             f"{r.by_library[lib][0]:.2f} / {r.by_library[lib][1]:.2f}" for lib in libs
         )
-        lines.append(
-            f"| {r.mode} | {r.recall:.2f} | {r.mrr:.2f} | {per_lib} | {r.p50_ms:.0f} ms |"
-        )
+        lines.append(f"| {r.mode} | {r.recall:.2f} | {r.mrr:.2f} | {per_lib} | {r.p50_ms:.0f} ms |")
     lines += [
         "",
         "Modes: `vector` = pgvector cosine only; `text` = Postgres full-text only; "

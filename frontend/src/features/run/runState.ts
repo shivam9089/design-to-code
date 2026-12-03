@@ -8,6 +8,7 @@ import type {
   RunStatus,
   ScoreData,
   StepId,
+  TokensInfo,
   Viewport,
 } from '../../api/runs.ts'
 
@@ -48,6 +49,8 @@ export type RunState = {
   files: Record<string, string> // current working files
   analysis: Record<string, unknown> | null
   retrieved: Retrieved | null | undefined // undefined: not retrieved yet; null: RAG was off
+  tokens: TokensInfo | null // measured colors and design-system token mapping
+  designSystem: { id: string; name: string } | null
   bestIteration: number | null
   bestScore: number | null
   stopReason: string | null
@@ -75,6 +78,7 @@ export const initialRunState = (runId: string | null = null): RunState => ({
   limits: null,
   steps: {
     analyze: step('analyze', 'Analyze the screenshot'),
+    extract_tokens: step('extract_tokens', 'Measure colors'),
     retrieve: step('retrieve', 'Retrieve component docs'),
     finalize: step('finalize', 'Keep the best version'),
   },
@@ -83,6 +87,8 @@ export const initialRunState = (runId: string | null = null): RunState => ({
   files: {},
   analysis: null,
   retrieved: undefined,
+  tokens: null,
+  designSystem: null,
   bestIteration: null,
   bestScore: null,
   stopReason: null,
@@ -107,9 +113,9 @@ const newIteration = (index: number, kind: IterationKind, targets: string[] = []
   reverted: false,
 })
 
-type TopLevelStep = 'analyze' | 'retrieve' | 'finalize'
+type TopLevelStep = 'analyze' | 'extract_tokens' | 'retrieve' | 'finalize'
 const isTopLevel = (id: StepId): id is TopLevelStep =>
-  id === 'analyze' || id === 'retrieve' || id === 'finalize'
+  id === 'analyze' || id === 'extract_tokens' || id === 'retrieve' || id === 'finalize'
 
 /** LLM call steps that are reported under another step name. */
 const CALL_STEP: Record<string, StepId> = { critique: 'evaluate' }
@@ -164,6 +170,7 @@ export function reduceRun(state: RunState, event: RunEvent): RunState {
         viewport: event.data.viewport,
         model: event.data.model,
         limits: event.data.limits ?? null,
+        designSystem: event.data.design_system ?? null,
       }
     case 'step_started': {
       const { step: id, label, iteration } = event.data
@@ -185,6 +192,8 @@ export function reduceRun(state: RunState, event: RunEvent): RunState {
     }
     case 'analysis':
       return { ...s, analysis: event.data.analysis }
+    case 'tokens':
+      return { ...s, tokens: event.data }
     case 'retrieved':
       return { ...s, retrieved: event.data.retrieved }
     case 'iteration_started': {

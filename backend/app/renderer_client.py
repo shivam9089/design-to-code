@@ -56,8 +56,13 @@ class RendererClient:
         self._base_url = base_url.rstrip("/")
         self._timeout = timeout_s
 
-    async def render(self, files: dict[str, str], viewport: Viewport) -> RenderResult:
-        data = await self._post("/render", {"files": files, "viewport": viewport.model_dump()})
+    async def render(
+        self, files: dict[str, str], viewport: Viewport, *, theme_css: str | None = None
+    ) -> RenderResult:
+        payload: dict[str, Any] = {"files": files, "viewport": viewport.model_dump()}
+        if theme_css:
+            payload["theme_css"] = theme_css
+        data = await self._post("/render", payload)
         return RenderResult.model_validate(data)
 
     async def diff(self, original_png: bytes, render_png: bytes) -> DiffResult:

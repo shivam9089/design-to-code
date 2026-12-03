@@ -1,9 +1,11 @@
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect } from 'react'
+import { listDesignSystems } from '../../api/library.ts'
 import { createRun } from '../../api/runs.ts'
-import { UploadPanel } from '../upload/UploadPanel.tsx'
+import { type RunOptions, UploadPanel } from '../upload/UploadPanel.tsx'
 import { Viewer } from '../viewer/Viewer.tsx'
 import { AgentSteps } from './AgentSteps.tsx'
+import { SaveExample } from './SaveExample.tsx'
 import { useRunStore } from './runStore.ts'
 import { useRunStream } from './useRunStream.ts'
 
@@ -36,8 +38,9 @@ export function Workspace() {
   useRunStream(runId)
   useRunFromHash(runId, startRun)
 
+  const designSystems = useQuery({ queryKey: ['design-systems'], queryFn: listDesignSystems })
   const create = useMutation({
-    mutationFn: ({ file, width }: { file: File; width?: number }) => createRun(file, width),
+    mutationFn: ({ file, options }: { file: File; options: RunOptions }) => createRun(file, options),
     onSuccess: (res) => startRun(res.run_id),
   })
 
@@ -46,7 +49,8 @@ export function Workspace() {
       <aside className="space-y-6">
         <UploadPanel
           busy={create.isPending || status === 'running'}
-          onSubmit={(file, width) => create.mutate({ file, width })}
+          onSubmit={(file, options) => create.mutate({ file, options })}
+          designSystems={designSystems.data}
         />
         {create.error && (
           <p role="alert" className="rounded-md bg-rose-50 p-3 text-sm text-rose-700">
@@ -54,6 +58,7 @@ export function Workspace() {
           </p>
         )}
         <AgentSteps />
+        <SaveExample />
       </aside>
       <main className="min-w-0">
         <Viewer />

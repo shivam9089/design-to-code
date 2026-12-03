@@ -18,7 +18,7 @@ from app.rag.chunking import Chunk, load_kb, markdown_chunks
 from app.rag.ingest import ingest
 from app.rag.retrieval import RagService, build_queries
 from app.rag.search import HybridSearch, rrf
-from app.rag.service import open_rag
+from app.rag.service import open_knowledge
 from app.rag.store import ChunkStore, Row, SchemaMismatchError, open_pool
 from tests.fakes import FakeEmbedder, FakeReranker, sample_analysis
 
@@ -71,8 +71,9 @@ def write_kb(root: Path, components=COMPONENTS, icons=ICONS) -> Path:
     (root / "lucide").mkdir(parents=True, exist_ok=True)
     for name, (title, description, classes, example) in components.items():
         (root / "shadcn" / f"{name}.md").write_text(
-            DOC.format(name=name, title=title, description=description, classes=classes,
-                       example=example)
+            DOC.format(
+                name=name, title=title, description=description, classes=classes, example=example
+            )
         )
     (root / "lucide" / "icons.json").write_text(json.dumps(icons))
     return root
@@ -189,7 +190,10 @@ async def test_ingesting_one_library_leaves_the_others(store, tmp_path):
     kb = write_kb(tmp_path)
     await ingest(store, FakeEmbedder(), load_kb(kb), progress=lambda _: None)
     report = await ingest(
-        store, FakeEmbedder(), load_kb(kb, {"lucide"}), libraries={"lucide"},
+        store,
+        FakeEmbedder(),
+        load_kb(kb, {"lucide"}),
+        libraries={"lucide"},
         progress=lambda _: None,
     )
     assert report.deleted == 0
@@ -271,30 +275,38 @@ UNREACHABLE = "postgresql://d2c:d2c@127.0.0.1:1/d2c"
 
 async def test_rag_can_be_turned_off():
     async with AsyncExitStack() as stack:
-        assert await open_rag(Settings(_env_file=None, rag="off"), stack) == (None, "off")
+        k = await open_knowledge(
+            Settings(_env_file=None, rag="off", examples="off", design_systems=False), stack
+        )
+        assert k.rag is None and k.status["rag"] == "off"
 
 
 async def test_auto_turns_rag_off_without_a_database():
     async with AsyncExitStack() as stack:
-        service, status = await open_rag(
+        k = await open_knowledge(
             Settings(_env_file=None, rag="auto", database_url=UNREACHABLE), stack
         )
-    assert service is None and status == "off: no database"
+    assert k.rag is None and k.status["rag"] == "off: no database"
+    assert k.design_systems is None and k.examples is None
 
 
 async def test_rag_on_without_a_database_fails_startup():
     async with AsyncExitStack() as stack:
         with pytest.raises(RuntimeError, match="not reachable"):
-            await open_rag(Settings(_env_file=None, rag="on", database_url=UNREACHABLE), stack)
+            await open_knowledge(
+                Settings(_env_file=None, rag="on", database_url=UNREACHABLE), stack
+            )
 
 
 @needs_db
 async def test_auto_turns_rag_off_until_the_knowledge_base_is_ingested():
     async with AsyncExitStack() as stack:
-        service, status = await open_rag(
-            Settings(_env_file=None, rag="auto"), stack, schema=f"empty_{uuid.uuid4().hex[:8]}"
+        k = await open_knowledge(
+            Settings(_env_file=None, rag="auto", examples="off", design_systems=False),
+            stack,
+            schema=f"empty_{uuid.uuid4().hex[:8]}",
         )
-    assert service is None and status == "off: not ingested"
+    assert k.rag is None and k.status["rag"] == "off: not ingested"
 
 
 @needs_db
@@ -303,8 +315,10 @@ async def test_rag_starts_with_an_ingested_knowledge_base(store, tmp_path, monke
     monkeypatch.setattr("app.rag.service.FastEmbedder", lambda *a, **k: FakeEmbedder())
     monkeypatch.setattr("app.rag.service.FastReranker", lambda *a, **k: FakeReranker())
     async with AsyncExitStack() as stack:
-        service, status = await open_rag(
-            Settings(_env_file=None, rag="on"), stack, schema=store._schema
+        k = await open_knowledge(
+            Settings(_env_file=None, rag="on", examples="off", design_systems=False),
+            stack,
+            schema=store._schema,
         )
-        assert status == "on (12 chunks)"
-        assert await service.catalog() == ["badge", "card", "switch"]
+        assert k.status["rag"] == "on (12 chunks)"
+        assert await k.rag.catalog() == ["badge", "card", "switch"]

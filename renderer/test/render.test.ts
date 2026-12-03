@@ -45,6 +45,51 @@ describe("POST /render", () => {
     expect(Math.max(data[i]!, data[i + 1]!, data[i + 2]!)).toBeLessThan(60);
   }, 30_000);
 
+  it("applies design-system theme CSS: new token classes and overridden shadcn variables", async () => {
+    const res = await app.inject({
+      method: "POST",
+      url: "/render",
+      payload: {
+        viewport: { width: 400, height: 300 },
+        theme_css: "@theme { --color-brand-600: #0f766e; }\n:root { --primary: #b91c1c; }",
+        files: {
+          "App.tsx": `import { Button } from "@/components/ui/button";
+            export default function App() {
+              return <div className="flex">
+                <div className="h-[300px] w-[200px] bg-brand-600" />
+                <Button className="h-[300px] w-[200px] rounded-none">Go</Button>
+              </div>
+            }`,
+        },
+      },
+    });
+    const body = res.json() as RenderResponse;
+    expect(body.ok).toBe(true);
+    const sharp = (await import("sharp")).default;
+    const { data, info } = await sharp(Buffer.from(body.screenshot_png_b64!, "base64"))
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const px = (x: number, y: number) => {
+      const i = (y * info.width + x) * info.channels;
+      return [data[i], data[i + 1], data[i + 2]];
+    };
+    expect(px(100, 20)).toEqual([0x0f, 0x76, 0x6e]); // bg-brand-600 from @theme
+    expect(px(220, 20)).toEqual([0xb9, 0x1c, 0x1c]); // Button uses the overridden --primary
+  }, 30_000);
+
+  it("rejects theme CSS that could load or inject anything", async () => {
+    for (const theme_css of ["@import 'x.css';", ":root{--a:url(http://x)}", "</style><script>"]) {
+      const res = await app.inject({
+        method: "POST",
+        url: "/render",
+        payload: { files: { "App.tsx": "export default () => null" }, viewport: { width: 400, height: 300 }, theme_css },
+      });
+      const body = res.json() as RenderResponse;
+      expect(body.ok).toBe(false);
+      expect(body.build_errors[0]!.message).toMatch(/theme_css/);
+    }
+  });
+
   it("returns build errors as data instead of failing", async () => {
     const { status, body } = await render({ "App.tsx": "export default function App() { return <div> }" });
     expect(status).toBe(200);

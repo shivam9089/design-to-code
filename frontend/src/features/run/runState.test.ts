@@ -166,4 +166,24 @@ describe('reduceRun', () => {
     const off = apply([loopEvents()[0]!, ev('retrieved', { retrieved: null })])
     expect(off.retrieved).toBeNull()
   })
+
+  it('records the measured colors and the design system', () => {
+    const tokens = {
+      palette: [{ hex: '#ffffff', share: 1 }],
+      mapping: [],
+      design_system: { id: 'abc123def456', name: 'Acme' },
+      context: '',
+    }
+    const started = loopEvents()[0]!
+    const state = apply([
+      { ...started, data: { ...started.data, design_system: { id: 'abc123def456', name: 'Acme' } } } as RunEvent,
+      ev('step_started', { step: 'extract_tokens', label: 'Mapping colors', iteration: null }),
+      ev('tokens', tokens),
+      ev('step_finished', { step: 'extract_tokens', iteration: null, duration_ms: 9, summary: '3 of 4' }),
+    ])
+    expect(state.designSystem?.name).toBe('Acme')
+    expect(state.tokens).toEqual(tokens)
+    expect(state.steps.extract_tokens).toMatchObject({ status: 'done', label: 'Mapping colors' })
+    expect(state.iterations).toEqual([])
+  })
 })

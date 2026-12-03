@@ -6,14 +6,23 @@ import httpx
 import pytest
 
 from app.agent.schemas import CodeEdit, CodeEdits
+from app.rag.service import Knowledge
 from tests.fakes import FakeProvider, FakeRag, FakeRenderer, critique, tweak_edit
 from tests.test_runs_api import build_app, settings, start_run, wait_for_tasks  # noqa: F401
 
 
-async def run(settings, provider: FakeProvider, renderer: FakeRenderer, rag=None):  # noqa: F811
+async def run(
+    settings,  # noqa: F811
+    provider: FakeProvider,
+    renderer: FakeRenderer,
+    rag=None,
+    design_systems=None,
+    examples=None,
+    form: dict | None = None,
+):
     app = build_app(settings, provider, renderer)
-    app.state.rag = rag
-    run_id = (await start_run(app)).json()["run_id"]
+    app.state.knowledge = Knowledge(rag=rag, design_systems=design_systems, examples=examples)
+    run_id = (await start_run(app, **(form or {}))).json()["run_id"]
     await wait_for_tasks(app)
     events = app.state.bus.history(run_id)
     return app, run_id, events
@@ -206,7 +215,7 @@ async def test_score_json_lists_the_critique_issues(settings):  # noqa: F811
 
 
 async def test_retrieved_docs_reach_the_generate_and_patch_prompts(settings):  # noqa: F811
-    rag = FakeRag(context="### switch\nimport { Switch } from \"@/components/ui/switch\"")
+    rag = FakeRag(context='### switch\nimport { Switch } from "@/components/ui/switch"')
     renderer = FakeRenderer(scores=[(0.70, 0.85), (0.95, 0.97)])
     provider = FakeProvider(critiques=[0.7, 0.95])
     app, run_id, events = await run(settings, provider, renderer, rag=rag)
@@ -218,7 +227,8 @@ async def test_retrieved_docs_reach_the_generate_and_patch_prompts(settings):  #
     assert app.state.store.load_json(run_id, "retrieved.json") == retrieved
 
     steps = [(e["step"], e.get("summary")) for e in of(events, "step_finished")]
-    assert steps[1][0] == "retrieve" and steps[1][1].startswith("1 component(s), 1 icon(s)")
+    assert [s for s, _ in steps[:3]] == ["analyze", "extract_tokens", "retrieve"]
+    assert steps[2][1].startswith("1 component(s), 1 icon(s)")
 
     generate_prompt = provider.prompts["generate"][0]
     assert "<docs>" in generate_prompt and '"@/components/ui/switch"' in generate_prompt

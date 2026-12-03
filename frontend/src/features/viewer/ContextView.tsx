@@ -1,4 +1,4 @@
-import type { Retrieved, RetrievalHit } from '../../api/runs.ts'
+import { assetUrl, type ExampleInfo, type Retrieved, type RetrievalHit } from '../../api/runs.ts'
 
 const RANK_LABEL: Record<string, string> = { vector: 'vec', text: 'kw', fused: 'rrf' }
 
@@ -12,10 +12,45 @@ function Ranks({ ranks }: { ranks: RetrievalHit['ranks'] }) {
   )
 }
 
+function Examples({ examples }: { examples: ExampleInfo[] }) {
+  return (
+    <section aria-label="Similar past runs">
+      <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Similar past runs</h3>
+      <ul className="mt-2 grid gap-3 sm:grid-cols-2">
+        {examples.map((ex) => (
+          <li key={ex.run_id} className="overflow-hidden rounded-lg border border-slate-200">
+            <a href={`#run/${ex.run_id}`} className="block hover:bg-slate-50">
+              <img
+                src={assetUrl(ex.run_id, 'reference.png')}
+                alt={`Saved example: ${ex.page_type}`}
+                className="h-28 w-full border-b border-slate-100 object-cover object-top"
+              />
+              <div className="space-y-1 p-2.5 text-xs">
+                <p className="font-medium text-slate-800">{ex.page_type}</p>
+                <p className="line-clamp-2 text-slate-500">{ex.summary}</p>
+                <p className="text-slate-400" title="0.7 × image (CLIP) + 0.3 × analysis text">
+                  similarity {ex.similarity.toFixed(2)} (image {ex.image_similarity.toFixed(2)} · text{' '}
+                  {ex.text_similarity.toFixed(2)}) · score {Math.round(ex.score * 100)}%
+                </p>
+              </div>
+            </a>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-xs text-slate-400">Their final code went into the prompt as few-shot examples.</p>
+    </section>
+  )
+}
+
 /** What the retrieve step found, and what it put in the generation prompt. */
 export function ContextView({ retrieved }: { retrieved: Retrieved }) {
+  if (retrieved.mode === null) {
+    // No component knowledge base: only examples were retrieved.
+    return <div className="space-y-5 text-sm">{retrieved.examples?.length ? <Examples examples={retrieved.examples} /> : null}</div>
+  }
   // A hit is marked when this query is the one that put it in the prompt.
   const chosenFor = new Set(retrieved.components.flatMap((c) => c.queries.map((q) => `${q}\u0000${c.name}`)))
+  const examples = retrieved.examples ?? []
   const iconsFor = new Set(retrieved.icons.flatMap((i) => i.names.map((n) => `${i.query}\u0000${n}`)))
   const queries = retrieved.queries
 
@@ -39,6 +74,9 @@ export function ContextView({ retrieved }: { retrieved: Retrieved }) {
                 title={`Matched: ${c.queries.join(', ')} · rerank score ${c.score}`}
               >
                 <span className="font-medium text-indigo-800">{c.name}</span>
+                {c.library === 'ds' && (
+                  <span className="ml-1 rounded bg-teal-50 px-1 text-[10px] text-teal-700">design system</span>
+                )}
                 <span className="ml-1.5 text-indigo-500">← {c.queries.join(', ')}</span>
               </li>
             ))}
@@ -51,6 +89,8 @@ export function ContextView({ retrieved }: { retrieved: Retrieved }) {
           </ul>
         )}
       </section>
+
+      {examples.length > 0 && <Examples examples={examples} />}
 
       <section aria-label="Queries">
         <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Queries and top hits</h3>

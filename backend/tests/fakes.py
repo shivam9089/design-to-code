@@ -205,12 +205,16 @@ class FakeRenderer:
     ):
         self.renders = list(renders) if renders else ["ok" if ok else "runtime"]
         self.scores = list(scores)
+        self.theme_css: list[str | None] = []
         self.diff_error = diff_error
         self.requests: list[tuple[dict[str, str], Viewport]] = []
         self.diff_requests: list[tuple[bytes, bytes]] = []
 
-    async def render(self, files: dict[str, str], viewport: Viewport) -> RenderResult:
+    async def render(
+        self, files: dict[str, str], viewport: Viewport, *, theme_css: str | None = None
+    ) -> RenderResult:
         self.requests.append((files, viewport))
+        self.theme_css.append(theme_css)
         kind = self.renders[min(len(self.requests) - 1, len(self.renders) - 1)]
         if kind == "build":
             return RenderResult(
@@ -292,8 +296,7 @@ class FakeReranker:
 
         words = set(re.findall(r"[a-z0-9]+", query.lower()))
         return [
-            float(len(words & set(re.findall(r"[a-z0-9]+", d.lower())))) * 2 - 6
-            for d in documents
+            float(len(words & set(re.findall(r"[a-z0-9]+", d.lower())))) * 2 - 6 for d in documents
         ]
 
 
@@ -303,9 +306,11 @@ class FakeRag:
     def __init__(self, context: str = 'import { Button } from "@/components/ui/button"'):
         self.context = context
         self.analyses = []
+        self.design_systems = []
 
-    async def retrieve(self, analysis):
+    async def retrieve(self, analysis, design_system=None):
         self.analyses.append(analysis)
+        self.design_systems.append(design_system)
         return {
             "mode": "rerank",
             "queries": [{"query": "heading", "kind": "component", "hits": []}],
@@ -315,3 +320,44 @@ class FakeRag:
             "chars": len(self.context),
             "ms": 12,
         }
+
+
+class FakeImageEmbedder:
+    """Deterministic "CLIP": the image shrunk to 8×8 RGB, as a 192-dim vector."""
+
+    name = "fake-clip"
+    dim = 192
+
+    def embed_image(self, png: bytes) -> list[float]:
+        import io
+
+        from PIL import Image
+
+        with Image.open(io.BytesIO(png)) as img:
+            small = img.convert("RGB").resize((8, 8))
+            return [c / 255 + 0.01 for c in small.tobytes()]
+
+
+class FakeDesignSystems:
+    """Stands in for DesignSystemService in run tests (only `get` is used)."""
+
+    def __init__(self, *systems):
+        self.systems = {ds.id: ds for ds in systems}
+
+    async def get(self, ds_id):
+        return self.systems.get(ds_id)
+
+
+class FakeExamples:
+    """Stands in for ExampleStore in agent-loop tests."""
+
+    def __init__(self, examples=()):
+        self.examples = list(examples)
+        self.queries = []
+
+    async def similar(self, image_png, analysis, *, k=2, exclude_run_id=None, **_):
+        self.queries.append((analysis, k, exclude_run_id))
+        return self.examples[:k]
+
+    async def has(self, run_id):
+        return False

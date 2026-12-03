@@ -1,13 +1,13 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import { type BuildError, bundle } from "./bundle.js";
 import { type DiffResult, diffImages } from "./diff.js";
-import { buildHtml } from "./html.js";
+import { MAX_THEME_CSS, buildHtml, checkThemeCss } from "./html.js";
 import type { GeneratedFiles } from "./policy.js";
 import { closeBrowser, screenshot, type Viewport } from "./screenshot.js";
 
-export const VERSION = "0.4.0";
+export const VERSION = "0.5.0";
 
-type RenderBody = { files: GeneratedFiles; viewport: Viewport };
+type RenderBody = { files: GeneratedFiles; viewport: Viewport; theme_css?: string };
 
 export type RenderResponse = {
   ok: boolean;
@@ -39,6 +39,8 @@ const renderSchema = {
     additionalProperties: false,
     properties: {
       files: { type: "object", additionalProperties: { type: "string" } },
+      // Extra Tailwind CSS from a design system (@theme tokens, :root variables).
+      theme_css: { type: "string", maxLength: MAX_THEME_CSS },
       viewport: {
         type: "object",
         required: ["width", "height"],
@@ -67,10 +69,21 @@ export function buildServer(opts: { logger?: boolean } = {}): FastifyInstance {
     status: "ok" as const,
     service: "renderer",
     version: VERSION,
-    capabilities: ["render", "diff", "shadcn-ui", "lucide-react"],
+    capabilities: ["render", "diff", "shadcn-ui", "lucide-react", "theme-css"],
   }));
 
   app.post<{ Body: RenderBody }>("/render", { schema: renderSchema }, async (req) => {
+    const themeError = checkThemeCss(req.body.theme_css ?? "");
+    if (themeError) {
+      return {
+        ok: false,
+        html: null,
+        screenshot_png_b64: null,
+        build_errors: [{ message: themeError }],
+        console_errors: [],
+        timings: { bundle_ms: 0, render_ms: null },
+      } satisfies RenderResponse;
+    }
     const t0 = performance.now();
     const bundled = await bundle(req.body.files);
     const bundleMs = Math.round(performance.now() - t0);
@@ -86,7 +99,7 @@ export function buildServer(opts: { logger?: boolean } = {}): FastifyInstance {
       } satisfies RenderResponse;
     }
 
-    const html = buildHtml(bundled.js);
+    const html = buildHtml(bundled.js, req.body.theme_css);
     const shot = await screenshot(html, req.body.viewport);
     return {
       ok: shot.consoleErrors.length === 0,

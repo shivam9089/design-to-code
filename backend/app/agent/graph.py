@@ -1,11 +1,14 @@
 """The agent loop as a LangGraph graph (PLAN.md §6).
 
-    analyze → retrieve → generate → render ─┬─ build/runtime error → repair → render (≤ 2)
-                                            └─ screenshot → evaluate → decide ─┬─ patch → render …
-                                                                                └─ finalize
+    analyze → extract_tokens → retrieve → generate → render ─┬─ error → repair → render (≤ 2)
+                                                             └─ evaluate → decide ─┬─ patch → render
+                                                                                   └─ finalize
 
-- retrieve: RAG over the component docs and icon index (app/rag); its context goes into the
-  generate and patch prompts. Without a knowledge base the agent uses plain Tailwind.
+- extract_tokens: measures the screenshot's colors and, with a design system, maps them to its
+  tokens (app/designsys, no LLM). The tokens' theme CSS and components go to every render.
+- retrieve: RAG over the component docs, icon index and the design system's components
+  (app/rag), plus similar saved runs as few-shot examples. Without a knowledge base the agent
+  uses plain Tailwind.
 
 - evaluate: pixel diff + SSIM (render service) and an LLM visual critique → combined score.
 - decide: keeps the best iteration, reverts a patch that made things worse, and stops on the
@@ -28,8 +31,11 @@ from app.agent.context import DeltaBuffer, RunContext
 from app.agent.edits import apply_edits
 from app.agent.schemas import CodeEdits, Critique, LayoutAnalysis
 from app.agent.scoring import combined_score
+from app.designsys.adherence import color_usage
+from app.designsys.palette import as_dicts, map_colors, measure_palette, tokens_context
 from app.images import llm_copy
 from app.llm.base import Effort, LLMImage
+from app.rag.examples import examples_context
 from app.runs.store import iteration_path
 
 EFFORT: dict[str, Effort] = {
@@ -47,8 +53,9 @@ ISSUES_PER_PATCH = 3
 COST_STOP_FRACTION = 0.85  # don't start another iteration past this share of the budget
 RENDER_ASSETS = ("render.png", "render.html", "diff.png", "score.json")
 # Prompt versions: v2 adds icon descriptions (analyze) and the retrieved context (generate,
-# patch). v1 is the plain-Tailwind baseline, kept for the RAG on/off ablation.
-PROMPT_VERSION = {"analyze": 2, "generate": 2, "patch": 2}
+# patch); v3 adds measured colors / design-system tokens and similar past examples. Older
+# versions stay for ablations (v1 = plain-Tailwind baseline).
+PROMPT_VERSION = {"analyze": 2, "generate": 3, "patch": 3}
 
 # Import rules for generated code, with and without the UI library (prompt fragments).
 IMPORTS_WITH_UI = prompts.load("imports_ui").template.strip()
@@ -58,6 +65,8 @@ PATCH_IMPORTS_WITH_UI = (
     "@/lib/utils and lucide-react."
 )
 PATCH_IMPORTS_PLAIN = "Do not add imports."
+STYLING_PLAIN = prompts.load("styling_plain").template.strip()
+STYLING_DS = prompts.load("styling_ds").template.strip()
 
 Outcome = Literal["scored", "broken", "no_change"]
 
@@ -78,7 +87,9 @@ class AgentState(TypedDict, total=False):
     tried: Annotated[list[str], operator.add]  # issue titles whose patch didn't help
     stale: int
     history: Annotated[list[dict[str, Any]], operator.add]  # one entry per iteration
+    tokens: dict[str, Any] | None  # measured palette, token mapping, prompt context
     retrieved: dict[str, Any] | None  # RAG result (queries, hits, context); None = no RAG
+    ui_library: bool  # generated code may import shadcn/ui + lucide (the knowledge base is on)
     next: Literal["patch", "finalize"]
     stop_reason: str | None
 
@@ -118,6 +129,8 @@ def _docs(retrieved: dict[str, Any] | None, intro: str) -> str:
 def build_graph(ctx: RunContext):  # noqa: C901 - nodes are small closures over the run context
     original = LLMImage(media_type="image/png", data=ctx.llm_image)
     store, run_id = ctx.store, ctx.run_id
+    ds = ctx.design_system
+    ds_tokens = ds.tokens if ds else None
 
     def save_iteration_file(n: int, name: str, data: bytes) -> None:
         store.save_bytes(run_id, iteration_path(n, name), data)
@@ -153,22 +166,70 @@ def build_graph(ctx: RunContext):  # noqa: C901 - nodes are small closures over 
             )
         return {"analysis": analysis.model_dump()}
 
+    async def extract_tokens(state: AgentState) -> AgentState:
+        label = f'Mapping colors to "{ds.name}" tokens' if ds else "Measuring colors"
+        async with ctx.step("extract_tokens", label) as info:
+            reference = store.load_bytes(run_id, "reference.png")
+            if reference is None:
+                raise RuntimeError("The reference image is missing.")
+            palette = measure_palette(reference)
+            analysis = LayoutAnalysis.model_validate(state["analysis"])
+            mapping = map_colors([c.model_dump() for c in analysis.colors], palette, ds_tokens)
+            tokens = {
+                "palette": as_dicts(palette),
+                "mapping": as_dicts(mapping),
+                "design_system": {"id": ds.id, "name": ds.name} if ds else None,
+                "context": tokens_context(palette, mapping, ds_tokens),
+            }
+            store.save_json(run_id, "tokens.json", tokens)
+            ctx.emit("tokens", tokens)
+            if ds:
+                matched = sum(m.match != "none" for m in mapping)
+                info["summary"] = f"{matched} of {len(mapping)} colors map to tokens"
+            else:
+                info["summary"] = f"{len(palette)} colors measured"
+        return {"tokens": tokens}
+
     async def retrieve(state: AgentState) -> AgentState:
-        async with ctx.step("retrieve", "Retrieving component docs") as info:
-            if ctx.rag is None:
+        async with ctx.step("retrieve", "Retrieving component docs and examples") as info:
+            analysis = LayoutAnalysis.model_validate(state["analysis"])
+            examples = []
+            if ctx.examples is not None and ctx.max_examples > 0:
+                reference = store.load_bytes(run_id, "reference.png")
+                if reference is not None:
+                    examples = await ctx.examples.similar(
+                        reference, analysis, k=ctx.max_examples, exclude_run_id=run_id
+                    )
+            if ctx.rag is None and not examples:
                 info["summary"] = "skipped: no knowledge base (plain Tailwind)"
                 ctx.emit("retrieved", {"retrieved": None})
-                return {"retrieved": None}
-            retrieved = await ctx.rag.retrieve(LayoutAnalysis.model_validate(state["analysis"]))
+                return {"retrieved": None, "ui_library": False}
+            if ctx.rag is not None:
+                retrieved = await ctx.rag.retrieve(analysis, ds)
+            else:
+                retrieved = {
+                    "mode": None,
+                    "queries": [],
+                    "components": [],
+                    "icons": [],
+                    "context": "",
+                    "chars": 0,
+                    "ms": 0,
+                }
+            retrieved["examples"] = [e.info() for e in examples]
+            retrieved["examples_context"] = examples_context(examples)
             store.save_json(run_id, "retrieved.json", retrieved)
             ctx.emit("retrieved", {"retrieved": retrieved})
             names = [c["name"] for c in retrieved["components"]]
             n_icons = sum(len(i["names"]) for i in retrieved["icons"])
-            info["summary"] = (
-                f"{len(names)} component(s), {n_icons} icon(s) · "
-                f"{retrieved['chars'] // 1000}k chars · {', '.join(names[:4])}"
-            ).rstrip(" ·")
-        return {"retrieved": retrieved}
+            parts = [f"{len(names)} component(s), {n_icons} icon(s)"]
+            if examples:
+                parts.append(f"{len(examples)} example(s)")
+            parts.append(f"{retrieved['chars'] // 1000}k chars")
+            if names:
+                parts.append(", ".join(names[:4]))
+            info["summary"] = " · ".join(parts)
+        return {"retrieved": retrieved, "ui_library": ctx.rag is not None}
 
     async def generate(state: AgentState) -> AgentState:
         ctx.emit("iteration_started", {"iteration": 0, "kind": "generate"})
@@ -185,12 +246,15 @@ def build_graph(ctx: RunContext):  # noqa: C901 - nodes are small closures over 
                     analysis_json=LayoutAnalysis.model_validate(state["analysis"]).model_dump_json(
                         indent=2
                     ),
+                    tokens=(state.get("tokens") or {}).get("context", ""),
+                    examples=(state.get("retrieved") or {}).get("examples_context", ""),
                     context=_docs(
                         state.get("retrieved"),
                         "Reference docs retrieved for this design. Use them for correct imports, "
                         "component APIs and default classes:",
                     ),
-                    imports_rule=IMPORTS_WITH_UI if state.get("retrieved") else IMPORTS_PLAIN,
+                    imports_rule=IMPORTS_WITH_UI if state.get("ui_library") else IMPORTS_PLAIN,
+                    styling_rule=STYLING_DS if ds else STYLING_PLAIN,
                 ),
                 images=[original],
                 effort=EFFORT["generate"],
@@ -209,7 +273,11 @@ def build_graph(ctx: RunContext):  # noqa: C901 - nodes are small closures over 
             files = state["files"]
             store.save_json(run_id, iteration_path(n, "files.json"), files)
             store.save_files(run_id, files)
-            result = await ctx.renderer.render(files, ctx.viewport)
+            result = await ctx.renderer.render(
+                {**files, **ds.mounted_files} if ds else files,
+                ctx.viewport,
+                theme_css=ds.theme_css if ds else None,
+            )
             if result.screenshot_png_b64:
                 save_iteration_file(n, "render.png", base64.b64decode(result.screenshot_png_b64))
             if result.html:
@@ -300,6 +368,7 @@ def build_graph(ctx: RunContext):  # noqa: C901 - nodes are small closures over 
                 ssim=diff.ssim, pixel_score=diff.pixel_score, critique=similarity
             )
             issues = [i.model_dump() for i in critique.issues[:MAX_CRITIQUE_ISSUES]]
+            usage = color_usage(state["files"].get("App.tsx", ""), ds_tokens) if ds else None
             details = {
                 **score.model_dump(),
                 "iteration": n,
@@ -308,6 +377,7 @@ def build_graph(ctx: RunContext):  # noqa: C901 - nodes are small closures over 
                 "regions": [r.model_dump() for r in diff.regions],
                 "size_mismatch": diff.size_mismatch,
                 "render_errors": state.get("render_errors", []),
+                "token_usage": usage,
             }
             store.save_json(run_id, iteration_path(n, "score.json"), details)
             store.save_json(run_id, "score.json", details)
@@ -315,6 +385,8 @@ def build_graph(ctx: RunContext):  # noqa: C901 - nodes are small closures over 
             info["summary"] = (
                 f"score {_pct(score.score)} · SSIM {score.ssim:.2f} · critique {_pct(similarity)}"
             )
+            if usage and usage["adherence"] is not None:
+                info["summary"] += f" · tokens {_pct(usage['adherence'])}"
         return {
             "outcome": "scored",
             "last": {
@@ -427,8 +499,9 @@ def build_graph(ctx: RunContext):  # noqa: C901 - nodes are small closures over 
                     avoid=avoid,
                     code=code,
                     imports_rule=(
-                        PATCH_IMPORTS_WITH_UI if state.get("retrieved") else PATCH_IMPORTS_PLAIN
+                        PATCH_IMPORTS_WITH_UI if state.get("ui_library") else PATCH_IMPORTS_PLAIN
                     ),
+                    tokens=(state.get("tokens") or {}).get("context", "") if ds else "",
                     context=_docs(
                         state.get("retrieved"), "\nReference docs for the UI library and icons:"
                     ),
@@ -491,6 +564,7 @@ def build_graph(ctx: RunContext):  # noqa: C901 - nodes are small closures over 
     builder = StateGraph(AgentState)
     for name, node in [
         ("analyze", analyze),
+        ("extract_tokens", extract_tokens),
         ("retrieve", retrieve),
         ("generate", generate),
         ("render", render),
@@ -502,7 +576,8 @@ def build_graph(ctx: RunContext):  # noqa: C901 - nodes are small closures over 
     ]:
         builder.add_node(name, node)
     builder.add_edge(START, "analyze")
-    builder.add_edge("analyze", "retrieve")
+    builder.add_edge("analyze", "extract_tokens")
+    builder.add_edge("extract_tokens", "retrieve")
     builder.add_edge("retrieve", "generate")
     builder.add_edge("generate", "render")
     builder.add_conditional_edges("render", after_render, ["repair", "evaluate", "decide"])

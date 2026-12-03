@@ -12,8 +12,10 @@ from typing import Any
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 
+from app.designsys.service import DesignSystem
 from app.images import Viewport
 from app.llm.base import LLMCall, LLMProvider
+from app.rag.examples import ExampleStore
 from app.rag.retrieval import RagService
 from app.renderer_client import RendererClient
 from app.runs.events import EventBus
@@ -48,6 +50,9 @@ class RunContext:
     limits: LoopLimits = field(default_factory=LoopLimits)
     checkpointer: BaseCheckpointSaver | None = None
     rag: RagService | None = None  # None: no knowledge base, generate with plain Tailwind
+    design_system: DesignSystem | None = None  # tokens → theme CSS, components → ./ds/*
+    examples: ExampleStore | None = None  # saved runs used as few-shot examples
+    max_examples: int = 2
     total_cost_usd: float = 0.0
     calls: list[LLMCall] = field(default_factory=list)
     current_step: str = "analyze"

@@ -29,6 +29,8 @@ class ConfigSummary(BaseModel):
     server_key_configured: bool  # never the key itself
     checkpointer: str  # "postgres", "memory" or "not started"
     rag: str  # "on (N chunks)", "off", "off: <reason>" or "not started"
+    design_systems: str  # "on (N)", "off", "off: no database"
+    examples: str  # "on (N saved)", "off", "off: no database"
     max_iterations: int
     target_score: float
 
@@ -71,6 +73,8 @@ async def health(
         check_database(settings.database_url), check_renderer(settings.renderer_url)
     )
     checks = {"database": database, "renderer": renderer}
+    knowledge = getattr(request.app.state, "knowledge", None)
+    status = knowledge.status if knowledge else {}
     overall = "ok" if all(c.status == "ok" for c in checks.values()) else "degraded"
     return HealthResponse(
         status=overall,
@@ -83,7 +87,9 @@ async def health(
             byok_enabled=settings.byok_enabled,
             server_key_configured=settings.server_key_configured,
             checkpointer=getattr(request.app.state, "checkpointer_kind", "not started"),
-            rag=getattr(request.app.state, "rag_status", "not started"),
+            rag=status.get("rag", "not started"),
+            design_systems=status.get("design_systems", "not started"),
+            examples=status.get("examples", "not started"),
             max_iterations=settings.max_iterations,
             target_score=settings.target_score,
         ),

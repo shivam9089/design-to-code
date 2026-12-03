@@ -1,5 +1,6 @@
 """pgvector storage for knowledge-base chunks, with a generated `tsvector` column for keyword
-search. One table holds every library; `library` is a filter column."""
+search. One table holds every library (`shadcn`, `lucide`, and `ds:<id>` for each uploaded
+design system); `library` is a filter column."""
 
 import re
 from dataclasses import dataclass
@@ -193,6 +194,12 @@ class ChunkStore:
             return
         async with self.pool.connection() as conn:
             await conn.execute(sql.SQL("DELETE FROM {} WHERE id = ANY(%s)").format(self._t), (ids,))
+
+    async def delete_library(self, library: str) -> None:
+        async with self.pool.connection() as conn:
+            await conn.execute(
+                sql.SQL("DELETE FROM {} WHERE library = %s").format(self._t), (library,)
+            )
 
     async def vector_search(
         self, embedding: list[float], *, limit: int, libraries: list[str] | None = None

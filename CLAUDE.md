@@ -21,12 +21,15 @@ A screenshot → React/Tailwind code agent. Python (FastAPI + LangGraph) backend
 - Compare two images: `cd renderer && npm run diff -- original.png render.png [heatmap.png]`
 - RAG: `cd renderer && npm run vendor-ui` (re-vendor shadcn/ui + regenerate `data/kb/`) · `cd backend && uv run python -m app.rag.ingest` (idempotent; `--rebuild` after a model change) · `uv run python -m app.rag.evaluate` (Recall@5/MRR per search mode → `data/eval/retrieval_results.md`)
 - In Docker: `docker compose exec backend python -m app.rag.ingest`
+- Design systems: upload in the app (Library) or `curl -X POST localhost:8000/api/design-systems/samples/acme`; format in `data/design-systems/README.md`
 - Open a past run in the UI: `http://localhost:5173/#run/<run_id>`
 
 ## Where things are
 - Diff and regions: `renderer/src/diff.ts`; combined score: `backend/app/agent/scoring.py`
 - Agent loop (LangGraph): `backend/app/agent/graph.py` (nodes, routing, stop rules); `pipeline.py` runs it; `context.py` per-run deps; `checkpoint.py` Postgres/memory checkpointer; `edits.py` applies search/replace edits; prompts: `backend/app/agent/prompts/*.v<N>.md` (versions in `graph.py` `PROMPT_VERSION`; v1 = plain-Tailwind baseline)
 - RAG: `backend/app/rag/` (`chunking.py` kb → chunks, `store.py` pgvector + tsvector, `search.py` hybrid + RRF + rerank, `retrieval.py` queries from the analysis → prompt context, `service.py` startup, `ingest.py`, `evaluate.py`); labelled queries in `data/eval/`
+- Design systems: `backend/app/designsys/` (`tokens.py` tokens.json → theme CSS, `colors.py` CSS colors + CIEDE2000, `palette.py` measured colors + token mapping, `components.py` uploaded components → chunks, `adherence.py` token use in code, `service.py` Postgres); API `app/api/design_systems.py`
+- Past generations: `backend/app/rag/examples.py` (CLIP + text embeddings, `generations` table); API `app/api/examples.py`. Startup of RAG + DS + examples: `app/rag/service.py` `open_knowledge()`
 - Vendored UI for generated code: `renderer/ui/` (shadcn/ui components, `theme.css` hand-written); import policy in `renderer/src/policy.ts` + `bundle.ts`
 - Claude adapter: `backend/app/llm/anthropic_provider.py`; prices: `backend/app/llm/pricing.py`
 - Run data on disk: `data/runs/<run_id>/` (images, `analysis.json`, `files.json`, `events.jsonl`, `llm_calls.jsonl`, `iterations/<n>/`), gitignored
@@ -41,5 +44,6 @@ A screenshot → React/Tailwind code agent. Python (FastAPI + LangGraph) backend
   - No assistant prefill.
 - Never log, store or trace visitor API keys (BYOK).
 - Generated code only runs in the render service or a sandboxed iframe (no `allow-same-origin`).
-- Generated code may import only: react, `@/components/ui/<vendored>`, `@/lib/utils`, `lucide-react`, and its own relative files.
-- Backend tests use `FakeEmbedder` / `FakeReranker` / `FakeRag`; RAG store tests use a throwaway Postgres schema (skipped without Postgres).
+- Generated code may import only: react, `@/components/ui/<vendored>`, `@/lib/utils`, `lucide-react`, and its own relative files (including design-system components mounted at `./ds/`).
+- Design-system tokens end up as CSS in the sandbox: validate every value (`tokens.py`); the renderer re-checks `theme_css`.
+- Backend tests use `FakeEmbedder` / `FakeReranker` / `FakeRag` / `FakeImageEmbedder` / `FakeDesignSystems` / `FakeExamples`; RAG store tests use a throwaway Postgres schema (skipped without Postgres).

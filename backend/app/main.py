@@ -7,9 +7,9 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
 from app.agent.checkpoint import open_checkpointer
-from app.api import health, runs
+from app.api import design_systems, examples, health, runs
 from app.core.config import get_settings
-from app.rag.service import open_rag
+from app.rag.service import open_knowledge
 from app.renderer_client import RendererClient
 from app.runs.events import EventBus
 from app.runs.store import RunStore
@@ -28,7 +28,8 @@ async def lifespan(app: FastAPI):
         app.state.checkpointer, app.state.checkpointer_kind = await open_checkpointer(
             settings, stack
         )
-        app.state.rag, app.state.rag_status = await open_rag(settings, stack)
+        app.state.knowledge = await open_knowledge(settings, stack)
+        app.state.rag = app.state.knowledge.rag
         yield
         # Cancel runs still in flight on shutdown (before the checkpointer closes).
         for task in list(app.state.tasks):
@@ -48,6 +49,8 @@ def create_app() -> FastAPI:
     )
     app.include_router(health.router, prefix="/api", tags=["health"])
     app.include_router(runs.router, prefix="/api", tags=["runs"])
+    app.include_router(design_systems.router, prefix="/api", tags=["design systems"])
+    app.include_router(examples.router, prefix="/api", tags=["examples"])
     return app
 
 

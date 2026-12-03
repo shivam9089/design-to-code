@@ -312,6 +312,8 @@ Visitors can run the agent live with their own API key, so live demo runs never 
 
 **As built (Phase 4):** the knowledge base covers 31 shadcn/ui components and 2,177 lucide icons. Those same components are vendored into the renderer, so generated code can really import them. Embeddings use `BAAI/bge-small-en-v1.5` and reranking uses `ms-marco-MiniLM-L-6-v2`; both run locally on CPU through fastembed/ONNX, so retrieval costs nothing per query. Queries come from the analysis's component names and icon descriptions. Results are in `data/eval/retrieval_results.md`.
 
+**As built (Phase 5):** design-system components and token groups share the `doc_chunks` table under the library `ds:<id>`, so the same hybrid search covers them; the design system itself (tokens, files) is in `design_systems`. Because short phrases match DS components poorly with the local models, every DS component's usage goes into the prompt and retrieval adds the source of strong matches. Past generations use CLIP (`Qdrant/clip-ViT-B-32-vision`, local) for the image and bge for the analysis text: similarity = 0.7 × image + 0.3 × text, threshold 0.85 (calibrated: same layout 0.975+, different page types ≤ 0.79). Token mapping (`extract_tokens`) is deterministic: exact-color histogram + CIEDE2000, no LLM pass.
+
 ### 8.3 Ingestion
 
 - CLI: `python -m app.rag.ingest components --path data/kb` (idempotent, content-hash based, only re-embeds changed chunks).

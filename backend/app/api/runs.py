@@ -8,9 +8,17 @@ from pydantic import BaseModel
 from sse_starlette.sse import EventSourceResponse
 
 from app.agent.pipeline import LoopLimits, RunContext, run_pipeline
-from app.api.deps import ProviderFactory, get_bus, get_provider_factory, get_renderer, get_store
+from app.api.deps import (
+    ProviderFactory,
+    get_bus,
+    get_knowledge,
+    get_provider_factory,
+    get_renderer,
+    get_store,
+)
 from app.core.config import Settings, get_settings
 from app.images import MAX_UPLOAD_BYTES, ImageValidationError, Viewport, normalize_upload
+from app.rag.service import Knowledge
 from app.renderer_client import RendererClient
 from app.runs.events import EventBus
 from app.runs.models import RunRecord
@@ -31,6 +39,7 @@ class RunSnapshot(BaseModel):
     score: dict | None = None
     assets: list[str]
     events: int
+    saved_as_example: bool = False
 
 
 def _load_record_or_404(store: RunStore, run_id: str) -> RunRecord:
@@ -49,7 +58,9 @@ async def create_run(
     bus: Annotated[EventBus, Depends(get_bus)],
     renderer: Annotated[RendererClient, Depends(get_renderer)],
     provider_factory: Annotated[ProviderFactory, Depends(get_provider_factory)],
+    knowledge: Annotated[Knowledge, Depends(get_knowledge)],
     viewport_width: Annotated[int | None, Form(ge=320, le=1920)] = None,
+    design_system_id: Annotated[str | None, Form(pattern=r"^[a-f0-9]{12}$")] = None,
 ) -> CreateRunResponse:
     if settings.app_mode != "live":
         raise HTTPException(status_code=409, detail="Live runs are disabled (APP_MODE=replay).")
@@ -61,6 +72,14 @@ async def create_run(
                 f"Set {settings.llm_provider.upper()}_API_KEY in .env."
             ),
         )
+
+    design_system = None
+    if design_system_id:
+        if knowledge.design_systems is None:
+            raise HTTPException(status_code=503, detail="Design systems are unavailable.")
+        design_system = await knowledge.design_systems.get(design_system_id)
+        if design_system is None:
+            raise HTTPException(status_code=404, detail="Design system not found.")
 
     data = await image.read(MAX_UPLOAD_BYTES + 1)
     try:
@@ -77,6 +96,7 @@ async def create_run(
             model=provider.model,
             viewport=normalized.viewport,
             original_size=normalized.original_size,
+            design_system_id=design_system_id,
         )
     )
     store.save_bytes(run_id, "original.png", normalized.original_png)
@@ -91,6 +111,9 @@ async def create_run(
             "viewport": normalized.viewport.model_dump(),
             "provider": provider.name,
             "model": provider.model,
+            "design_system": (
+                {"id": design_system.id, "name": design_system.name} if design_system else None
+            ),
             "limits": {
                 "max_iterations": settings.max_iterations,
                 "target_score": settings.target_score,
@@ -113,7 +136,10 @@ async def create_run(
             max_cost_usd=settings.max_run_cost_usd,
         ),
         checkpointer=getattr(request.app.state, "checkpointer", None),
-        rag=getattr(request.app.state, "rag", None),
+        rag=knowledge.rag,
+        design_system=design_system,
+        examples=knowledge.examples,
+        max_examples=settings.max_examples,
     )
     task = asyncio.create_task(run_pipeline(ctx), name=f"run-{run_id}")
     tasks: set[asyncio.Task] = request.app.state.tasks
@@ -124,7 +150,11 @@ async def create_run(
 
 
 @router.get("/runs/{run_id}", response_model=RunSnapshot)
-async def get_run(run_id: str, store: Annotated[RunStore, Depends(get_store)]) -> RunSnapshot:
+async def get_run(
+    run_id: str,
+    store: Annotated[RunStore, Depends(get_store)],
+    knowledge: Annotated[Knowledge, Depends(get_knowledge)],
+) -> RunSnapshot:
     record = _load_record_or_404(store, run_id)
     return RunSnapshot(
         run=record,
@@ -133,6 +163,7 @@ async def get_run(run_id: str, store: Annotated[RunStore, Depends(get_store)]) -
         score=store.load_json(run_id, "score.json"),
         assets=[name for name in PUBLIC_ASSETS if store.asset_path(run_id, name)],
         events=len(store.load_events(run_id)),
+        saved_as_example=bool(knowledge.examples and await knowledge.examples.has(run_id)),
     )
 
 

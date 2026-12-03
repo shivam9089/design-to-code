@@ -4,6 +4,7 @@
 export type Viewport = { width: number; height: number }
 export type StepId =
   | 'analyze'
+  | 'extract_tokens'
   | 'retrieve'
   | 'generate'
   | 'render'
@@ -62,6 +63,46 @@ export type ScoreData = {
   issues: CritiqueIssue[]
   regions: DiffRegion[]
   size_mismatch: { original: [number, number]; render: [number, number] } | null
+  /** Color utilities in the code by kind; null without a design system. */
+  token_usage?: TokenUsage | null
+}
+
+export type TokenUsage = {
+  token: number
+  theme: number
+  arbitrary: number
+  palette: number
+  total: number
+  adherence: number | null
+  off_system: string[]
+}
+
+export type ColorMapping = {
+  hex: string
+  usage: string
+  source: 'measured' | 'estimated'
+  token: string | null
+  token_hex: string | null
+  delta_e: number | null
+  match: 'exact' | 'near' | 'none'
+}
+
+export type TokensInfo = {
+  palette: { hex: string; share: number }[]
+  mapping: ColorMapping[]
+  design_system: { id: string; name: string } | null
+  context: string
+}
+
+export type ExampleInfo = {
+  run_id: string
+  similarity: number
+  image_similarity: number
+  text_similarity: number
+  score: number
+  page_type: string
+  summary: string
+  design_system_id: string | null
 }
 
 /** One search hit (a chunk of the component docs or an icon). `ranks` are 1-based ranks per
@@ -75,13 +116,16 @@ export type RetrievalHit = {
 }
 
 export type Retrieved = {
-  mode: string
+  /** null when only examples were retrieved (no component knowledge base). */
+  mode: string | null
   queries: { query: string; kind: 'component' | 'icon'; hits: RetrievalHit[] }[]
-  components: { name: string; score: number; queries: string[] }[]
+  components: { name: string; library?: 'shadcn' | 'ds'; score: number; queries: string[] }[]
   icons: { query: string; names: string[] }[]
   context: string
   chars: number
   ms: number
+  examples?: ExampleInfo[]
+  examples_context?: string
 }
 
 export type BuildError = { message: string; file?: string | null; line?: number | null }
@@ -116,6 +160,7 @@ export type RunEvent =
         provider: string
         model: string
         limits?: { max_iterations: number; target_score: number }
+        design_system?: { id: string; name: string } | null
       }
     >
   | EventOf<'step_started', { step: StepId; label: string; iteration?: number | null }>
@@ -125,6 +170,7 @@ export type RunEvent =
     >
   | EventOf<'llm_call', LLMCall>
   | EventOf<'analysis', { analysis: Record<string, unknown> }>
+  | EventOf<'tokens', TokensInfo>
   | EventOf<'retrieved', { retrieved: Retrieved | null }>
   | EventOf<'iteration_started', { iteration: number; kind: IterationKind; issues?: string[] }>
   | EventOf<'code_delta', { text: string }>
@@ -160,18 +206,39 @@ export type RunEvent =
 
 export type CreateRunResponse = { run_id: string; viewport: Viewport }
 
-export async function createRun(image: File, viewportWidth?: number): Promise<CreateRunResponse> {
-  const form = new FormData()
-  form.append('image', image)
-  if (viewportWidth) form.append('viewport_width', String(viewportWidth))
-
-  const res = await fetch('/api/runs', { method: 'POST', body: form })
+/** Throws the API's `detail` message for a failed response. */
+export async function ensureOk(res: Response): Promise<Response> {
   if (!res.ok) {
     const body = (await res.json().catch(() => null)) as { detail?: unknown } | null
     const detail = typeof body?.detail === 'string' ? body.detail : `HTTP ${res.status}`
     throw new Error(detail)
   }
+  return res
+}
+
+export async function createRun(
+  image: File,
+  options: { viewportWidth?: number; designSystemId?: string } = {},
+): Promise<CreateRunResponse> {
+  const form = new FormData()
+  form.append('image', image)
+  if (options.viewportWidth) form.append('viewport_width', String(options.viewportWidth))
+  if (options.designSystemId) form.append('design_system_id', options.designSystemId)
+
+  const res = await ensureOk(await fetch('/api/runs', { method: 'POST', body: form }))
   return (await res.json()) as CreateRunResponse
+}
+
+export type RunSnapshot = { saved_as_example: boolean; run: { status: RunStatus; score: number | null } }
+
+export async function fetchRun(runId: string): Promise<RunSnapshot> {
+  const res = await ensureOk(await fetch(`/api/runs/${runId}`))
+  return (await res.json()) as RunSnapshot
+}
+
+export async function saveExample(runId: string): Promise<{ note: string | null }> {
+  const res = await ensureOk(await fetch(`/api/runs/${runId}/example`, { method: 'POST' }))
+  return (await res.json()) as { note: string | null }
 }
 
 /** `version` busts the browser cache when an asset is rewritten (e.g. a new render). */

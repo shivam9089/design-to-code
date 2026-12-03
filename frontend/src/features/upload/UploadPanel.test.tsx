@@ -24,8 +24,22 @@ describe('UploadPanel', () => {
     fireEvent.change(screen.getByPlaceholderText('auto'), { target: { value: '1280' } })
     fireEvent.click(button)
 
-    expect(onSubmit).toHaveBeenCalledWith(file, 1280)
+    expect(onSubmit).toHaveBeenCalledWith(file, { viewportWidth: 1280, designSystemId: undefined })
     expect(screen.getByAltText('Selected screenshot')).toHaveAttribute('src', 'blob:preview')
+  })
+
+  it('passes the chosen design system', () => {
+    const onSubmit = vi.fn()
+    const ds = { id: 'abc123def456', name: 'Acme', created_at: '', token_count: 40, colors: 22, components: ['PlanCard'], files: [] }
+    render(<UploadPanel busy={false} onSubmit={onSubmit} designSystems={[ds]} />)
+    pick(new File(['png'], 'shot.png', { type: 'image/png' }))
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'abc123def456' } })
+    expect(screen.getByRole('option', { name: 'Acme · 22 colors · 1 components' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Generate code' }))
+    expect(onSubmit).toHaveBeenCalledWith(expect.any(File), {
+      viewportWidth: undefined,
+      designSystemId: 'abc123def456',
+    })
   })
 
   it('rejects unsupported files and out-of-range widths', () => {

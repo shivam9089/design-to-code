@@ -90,6 +90,14 @@ export function StatusPage() {
               <dd>{data.config.server_key_configured ? 'configured' : 'not set'}</dd>
               <dt className="text-slate-500">Bring your own key</dt>
               <dd>{data.config.byok_enabled ? 'enabled' : 'disabled'}</dd>
+              {(['checkpointer', 'rag', 'design_systems', 'examples'] as const).map((key) =>
+                data.config[key] ? (
+                  <div key={key} className="contents">
+                    <dt className="text-slate-500">{key === 'rag' ? 'Component docs (RAG)' : key.replace('_', ' ')}</dt>
+                    <dd>{data.config[key]}</dd>
+                  </div>
+                ) : null,
+              )}
               <dt className="text-slate-500">Version</dt>
               <dd>{data.version}</dd>
             </dl>

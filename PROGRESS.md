@@ -5,7 +5,7 @@
 
 ## Current status
 
-- **Current phase:** Phase 4 ✅ done (RAG over shadcn/ui docs + lucide icons, verified live and in Docker). Phase 5 (design systems + past generations) is next.
+- **Current phase:** Phase 5 ✅ done (design systems + token mapping + past generations as few-shot examples, verified live and in Docker). Phase 6 (human-in-the-loop) is next.
 - **Next step:** see "Next up" below
 - **Blockers:**
   - None for local work. OrbStack installed 2026-12-03 (Docker 29.8.2, Compose 5.5.0); pgvector 0.8.7 is enabled in the `d2c` database.
@@ -20,7 +20,7 @@
 | 2. Diff and scoring | ✅ done |
 | 3. Agent loop (LangGraph) | ✅ done |
 | 4. RAG (component docs) | ✅ done |
-| 5. Design systems + past generations | ⬜ |
+| 5. Design systems + past generations | ✅ done |
 | 6. Human-in-the-loop | ⬜ |
 | 7. Evals and observability | ⬜ |
 | 8. Demo mode (replay) + BYOK | ⬜ |
@@ -109,6 +109,37 @@
 
 **Deployment notes:** the backend image is 1.16 GB (onnxruntime), and models download to `DATA_DIR/models` on first start, so a deployment needs a persistent volume or a build step that bakes them in. Ingestion must run once per database.
 
+### Phase 5 tasks
+
+- [x] Renderer 0.5.0: `/render` takes optional `theme_css` (inlined after the base theme, so it overrides it); rejects `<`, `>`, backslashes, `@import`, `url()`
+- [x] `app/designsys/`: `tokens.json` parser (nested groups or W3C `$value` leaves; color/font/radius/text/shadow + `semantic` shadcn overrides with token references; strict value validation) → Tailwind `@theme` + `:root` CSS; CSS color parsing (hex/rgb/hsl/oklch) + CIEDE2000; component upload checks (names, size, import allow-list, exports, `/** */` description, `…Props`)
+- [x] Storage: `design_systems` table (tokens + files as JSONB); components and token groups indexed in `doc_chunks` under library `ds:<id>` (same hybrid search; KB re-ingest never touches them; `--rebuild` re-indexes them)
+- [x] `extract_tokens` node (analyze → extract_tokens → retrieve), no LLM: exact-color histogram of the screenshot (NEAREST downscale, near-duplicates < 1 ΔE merged), analysis estimates snapped to measured colors (< 6 ΔE), each color mapped to the nearest token (exact ≤ 5 ΔE; close ≤ 15 ΔE with similar chroma; else "no token"). Saved as `tokens.json` + `tokens` event.
+- [x] Runs take `design_system_id`: every render gets the theme CSS and the components mounted at `./ds/<File>`; prompts v3 (generate/patch) add the token summary + color mapping, a design-system styling rule, every DS component's usage/props, and DS components found by retrieval (preferred over shadcn within 2 rerank logits)
+- [x] Token adherence: every color utility in the code classified as token / theme variable / arbitrary / stock Tailwind → `token_usage` in each score
+- [x] Past generations: `generations` table (CLIP `Qdrant/clip-ViT-B-32-vision` image embedding 512-d + bge text embedding of the analysis, final code, score). "Save as example" (`POST /api/runs/{id}/example`); retrieve adds the top 2 with score ≥ 0.85 and similarity ≥ 0.85 (0.7 × image + 0.3 × text) as few-shot code. Works without the component KB too.
+- [x] API: `/api/design-systems` (upload multipart, list, get, delete, `samples` + one-click install), `/api/kb/search` (test search over any library), `/api/examples` (list, delete); health reports `design_systems` and `examples`
+- [x] Startup refactor: `open_knowledge()` opens one pool, embedder and reranker for RAG, design systems and examples, with a status for each
+- [x] UI: Library page (design systems: upload, swatches, theme overrides, fonts/radii/shadows, component sources, test search, delete; saved examples grid), design-system picker on upload, "Measure colors / Mapping colors to … tokens" step, Context tab with the color → token table + token use + similar past runs (thumbnail, similarity, link), "Save as example" button
+- [x] Sample design system `data/design-systems/acme` (35 tokens, PlanCard/Pill/StatCard) + format docs (`README.md`), sample design `data/samples/acme-dashboard.{tsx,png}`
+- [x] Tests: 139 backend (+50: tokens, colors, palette, mapping, components, adherence, DS store/search/API, retrieval with a DS, examples store/API, agent loop with DS and examples), 25 renderer, 20 frontend
+
+**Live results (Gemini free tier, $0):**
+
+| Run | Setup | Score | Token use | Notes |
+|---|---|---|---|---|
+| `0f469a5b…` | acme-dashboard + Acme DS (first version of the step) | 93 % | 65 % | quantized palette blurred colors (#0d9488 → #2b857c); 9/12 colors mapped |
+| `ca99567a…` | same, after the fixes below | 91 % | **96 %** | 11/12 colors mapped; 71 token classes, 1 arbitrary (red, not in the DS) |
+| `745a154d…` | indigo variant of the same layout, no DS, after saving `ca99567a` | 93 % | – | retrieved `ca99567a` as an example (similarity 0.958: image 0.975, text 0.918) |
+
+All three reached the 90 % target on the first version. Score differences of a few points between single runs are within noise; the proper comparison is the Phase 7 ablation (DS on/off, examples on/off).
+
+**Fixes from the live runs:** median-cut quantization averaged colors, so the palette now uses an exact-color histogram; "close" widened to 15 ΔE (vision estimates are ~10 ΔE off) but only between colors of similar chroma (a cream badge was mapped to a grey); DS components listed in full in the prompt.
+
+**CLIP calibration** (`Qdrant/clip-ViT-B-32-vision`, 1280×800 screenshots): same layout with different colors/text 0.975–0.985; different page types 0.58–0.79 (dashboard vs pricing 0.78, landing vs pricing 0.58). Combined threshold 0.85; pricing vs the saved dashboard scores 0.789 → correctly not used.
+
+**Known limits:** matching short phrases ("metric card") to DS components fails with the local models: the reranker scored StatCard below PlanCard, and vector cosine does not separate either ("status badge" → StatCard 0.665 vs "Brand Logo" → Pill 0.683). Hence every DS component's usage goes into the prompt and the generating model picks. In the live run it still preferred shadcn `Badge` styled with tokens over the DS `Pill`. Colors of very small elements (sidebar active text) are below the measured palette's 0.1 % floor and stay vision estimates. Web fonts in tokens don't load (no network in the sandbox).
+
 ## Decisions log
 
 | Date | Decision |
@@ -132,6 +163,10 @@
 | 2026-12-03 | Phase 4: RAG corpus = shadcn/ui components **vendored into the renderer** (so retrieved APIs actually render) + lucide icon index. Docs generated from the same source by `npm run vendor-ui`. |
 | 2026-12-03 | Embeddings + reranker run locally with fastembed (ONNX, CPU), not PyTorch or an API: free, private, smaller image. Behind `Embedder`/`Reranker` interfaces so they can be swapped. |
 | 2026-12-03 | Prompt versions bumped to v2 for analyze/generate/patch; v1 kept as the plain-Tailwind baseline for the RAG ablation. |
+| 2026-12-04 | Phase 5: design-system chunks live in `doc_chunks` (library `ds:<id>`) instead of a separate table, so one hybrid search covers shadcn and the DS; DS records (tokens, files) in `design_systems`. |
+| 2026-12-04 | Token mapping is deterministic (pixel histogram + CIEDE2000), not an LLM call: free, exact, testable. |
+| 2026-12-04 | Past generations are saved explicitly ("Save as example") until Phase 6 approval does it; only examples with score ≥ 0.85 are used. |
+| 2026-12-04 | Prompts v3 for generate/patch (tokens, examples, DS styling rule); v2 kept for ablations. |
 | 2026-12-02 | Gemini adapter uses the SDK's Interactions API (`client.aio.interactions.create`, google-genai 3.6.1), the API Google's docs now use. Free-tier calls are costed at $0; Google may use free-tier content, so only sample designs go there. |
 
 ## Session log
@@ -168,5 +203,11 @@
 - Built the RAG pipeline end to end (see Phase 4 tasks). Fixed during the session: shadcn colors caught mid-transition in screenshots; `AsyncExitStack.callback` (not `push_callback`); Context tab marked components under every query that returned them.
 - Tests: 89 backend, 23 renderer, 14 frontend; ruff/lint/typecheck/build clean.
 
+### 2026-12-04: Session 3 (Phase 5)
+- Built design systems, token mapping and past-generation examples end to end (see Phase 5 tasks). Calibrated CLIP on 6 screenshots; three live runs on Gemini ($0); fixed palette measurement and color matching from what the runs showed.
+- Verified in Chrome (Library page, Context tab with token table and similar runs; no console errors) and in Docker (renderer 0.5.0 theme CSS, DS + examples in Postgres, CLIP search in the container).
+- Tests: 139 backend, 25 renderer, 20 frontend; ruff/lint/typecheck/build clean.
+
 ## Next up
-1. Phase 5: design systems (upload `tokens.json` + components → `design_system_items`, token mapping of extracted colors) and past generations (CLIP image embeddings, similar-run few-shot). fastembed has CLIP models (`Qdrant/clip-ViT-B-32-vision`).
+1. Phase 6: human-in-the-loop. Clarify interrupts (`analysis.ambiguities` → LangGraph `interrupt()`), click-to-refine (region + feedback → region-scoped patch), approval at finalize (Approve and save calls the same code as "Save as example"). Resume after a server restart via the Postgres checkpointer.
+2. Phase 7 items collected so far: RAG on/off, DS on/off and examples on/off ablations; reranker calibration (shadcn and DS component matching); measure token use across the benchmark.

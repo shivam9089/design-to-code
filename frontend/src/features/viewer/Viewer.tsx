@@ -5,6 +5,7 @@ import { useRunStore } from '../run/runStore.ts'
 import { defaultIteration, type IterationState } from '../run/runState.ts'
 import { DiffView, OverlayView } from './Compare.tsx'
 import { ContextView } from './ContextView.tsx'
+import { TokensView } from './TokensView.tsx'
 import { useFitScale } from './useFitScale.ts'
 
 type Tab = 'preview' | 'overlay' | 'diff' | 'original' | 'code' | 'context' | 'analysis'
@@ -82,7 +83,7 @@ function ErrorList({ title, items }: { title: string; items: string[] }) {
 
 export function Viewer() {
   const state = useRunStore()
-  const { runId, viewport, streamingCode, analysis, retrieved, status, iterations, selectedIteration, bestIteration } =
+  const { runId, viewport, streamingCode, analysis, retrieved, tokens, status, iterations, selectedIteration, bestIteration } =
     state
   const shownIndex = selectedIteration ?? defaultIteration(state)
   const it = shownIndex !== null ? iterations[shownIndex] : undefined
@@ -174,14 +175,18 @@ export function Viewer() {
         ) : (
           <Empty>Code streams here while it's generated.</Empty>
         ))}
-      {tab === 'context' &&
-        (retrieved ? (
-          <ContextView retrieved={retrieved} />
-        ) : retrieved === null ? (
-          <Empty>No knowledge base for this run, so the code uses plain Tailwind (no component docs).</Empty>
-        ) : (
-          <Empty>Retrieved component docs appear after the analysis.</Empty>
-        ))}
+      {tab === 'context' && (
+        <div className="space-y-8">
+          {tokens && <TokensView tokens={tokens} usage={score?.token_usage} />}
+          {retrieved ? (
+            <ContextView retrieved={retrieved} />
+          ) : retrieved === null ? (
+            <Empty>No knowledge base for this run, so the code uses plain Tailwind (no component docs).</Empty>
+          ) : (
+            <Empty>Retrieved component docs appear after the analysis.</Empty>
+          )}
+        </div>
+      )}
       {tab === 'analysis' &&
         (analysis ? (
           <pre className="max-h-[70vh] overflow-auto rounded-lg bg-slate-50 p-4 text-xs">

@@ -17,6 +17,10 @@ export type HealthResponse = {
     app_mode: string
     byok_enabled: boolean
     server_key_configured: boolean
+    checkpointer?: string
+    rag?: string
+    design_systems?: string
+    examples?: string
   }
 }
 

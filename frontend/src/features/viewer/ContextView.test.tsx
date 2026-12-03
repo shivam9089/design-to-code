@@ -61,4 +61,50 @@ describe('ContextView', () => {
     expect(rows).toHaveLength(3) // the chip, the billing-toggle hit and the logo hit
     expect(rows.filter((t) => t.includes('✓'))).toHaveLength(1) // only the billing-toggle hit
   })
+
+  it('marks design-system components and lists similar past runs', () => {
+    cleanup()
+    render(
+      <ContextView
+        retrieved={{
+          ...retrieved,
+          components: [{ name: 'PlanCard', library: 'ds', score: 3.1, queries: ['plan card'] }],
+          examples: [
+            {
+              run_id: 'e'.repeat(32),
+              similarity: 0.91,
+              image_similarity: 0.93,
+              text_similarity: 0.86,
+              score: 0.9,
+              page_type: 'pricing page',
+              summary: 'Three plans',
+              design_system_id: null,
+            },
+          ],
+        }}
+      />,
+    )
+    expect(screen.getByText('design system')).toBeInTheDocument()
+    const examples = screen.getByRole('region', { name: 'Similar past runs' })
+    expect(within(examples).getByRole('link')).toHaveAttribute('href', `#run/${'e'.repeat(32)}`)
+    expect(within(examples).getByText(/similarity 0.91 \(image 0.93 · text 0.86\) · score 90%/)).toBeInTheDocument()
+  })
+
+  it('shows only examples when there is no component knowledge base', () => {
+    cleanup()
+    render(
+      <ContextView
+        retrieved={{
+          ...retrieved,
+          mode: null,
+          queries: [],
+          components: [],
+          icons: [],
+          examples: [{ run_id: 'f'.repeat(32), similarity: 0.85, image_similarity: 0.9, text_similarity: 0.7, score: 0.88, page_type: 'dashboard', summary: '', design_system_id: null }],
+        }}
+      />,
+    )
+    expect(screen.getByRole('region', { name: 'Similar past runs' })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Queries' })).not.toBeInTheDocument()
+  })
 })
