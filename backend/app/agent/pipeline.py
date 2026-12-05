@@ -11,6 +11,7 @@ An interactive run pauses at a LangGraph interrupt (clarify, review): the record
 server restart cut off, from its last checkpoint.
 """
 
+import asyncio
 import logging
 import time
 from typing import Any, Literal
@@ -22,6 +23,7 @@ from app.agent.code import CodeExtractionError
 from app.agent.context import BudgetExceededError, LoopLimits, RunContext
 from app.agent.graph import RENDER_ASSETS, build_graph
 from app.llm.base import LLMError
+from app.observability.tracing import TracingProvider
 from app.renderer_client import RendererError
 from app.runs.models import RunStatus, now
 from app.runs.store import iteration_path
@@ -55,7 +57,44 @@ def _pause(ctx: RunContext, payload: dict[str, Any], final: dict, session_s: flo
     record.stop_reason = final.get("stop_reason")
     ctx.store.save_record(record)
     ctx.emit("awaiting_user", payload)
+    ctx.tracer.finish(output={"paused": payload.get("kind"), "score": record.score}, scores={})
     return "awaiting_user"
+
+
+def _start_trace(ctx: RunContext, mode: str) -> None:
+    if not ctx.tracer.enabled:
+        return
+    if not isinstance(ctx.provider, TracingProvider):
+        ctx.provider = TracingProvider(ctx.provider, ctx.tracer)  # type: ignore[assignment]
+    record = ctx.store.load_record(ctx.run_id)
+    tags = [record.provider, record.model]
+    if record.eval:
+        tags += [
+            "benchmark",
+            f"variant:{record.eval['variant']}",
+            f"sample:{record.eval['sample']}",
+        ]
+    if record.design_system_id:
+        tags.append("design-system")
+    if record.interactive:
+        tags.append("interactive")
+    ctx.tracer.start(
+        name="run" if mode == "start" else f"run ({mode})",
+        input={
+            "mode": mode,
+            "viewport": record.viewport.model_dump(),
+            "provider": record.provider,
+            "model": record.model,
+            "rag": ctx.rag is not None,
+            "examples": ctx.examples is not None,
+            "design_system_id": record.design_system_id,
+            "max_iterations": ctx.limits.max_iterations,
+            "prompt_versions": ctx.prompt_versions or None,
+            "eval": record.eval,
+        },
+        tags=tags,
+        session_id=record.eval["eval_id"] if record.eval else None,
+    )
 
 
 async def run_pipeline(
@@ -67,6 +106,15 @@ async def run_pipeline(
     started = time.perf_counter()
     if ctx.checkpointer is None:
         ctx.checkpointer = InMemorySaver()  # needed to read the last state after a failure
+    _start_trace(ctx, mode)
+    try:
+        return await _run(ctx, mode, resume, started)
+    finally:
+        if ctx.tracer.enabled:
+            await asyncio.to_thread(ctx.tracer.flush)
+
+
+async def _run(ctx: RunContext, mode: str, resume: Any, started: float) -> RunStatus:
     graph = build_graph(ctx)
     config = {"configurable": {"thread_id": ctx.run_id}, "recursion_limit": RECURSION_LIMIT}
     status: RunStatus = "failed"
@@ -133,6 +181,22 @@ async def run_pipeline(
     record.error = error_message
     ctx.store.save_record(record)
 
+    history = final.get("history", [])
+    scores = {"similarity": record.score} if record.score is not None else {}
+    if history and history[0].get("score") is not None:
+        scores["first_similarity"] = history[0]["score"]
+    ctx.tracer.finish(
+        output={
+            "status": status,
+            "score": record.score,
+            "best_iteration": record.best_iteration,
+            "iterations": record.iterations,
+            "stop_reason": record.stop_reason,
+            "cost_usd": record.total_cost_usd,
+        },
+        scores=scores,
+        error=error_message if status == "failed" else None,
+    )
     ctx.emit(
         "run_finished",
         {

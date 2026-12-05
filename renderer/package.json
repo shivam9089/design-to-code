@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@tailwindcss/browser": "^4.3.5",
+    "axe-core": "^4.14.1",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
     "esbuild": "^0.28.2",

@@ -20,10 +20,10 @@ coverage/
 
 # Runtime data
 data/runs/
+# Eval results (link to runs above); headline results are copied to data/eval/benchmark_results.md
+data/evals/
 # Downloaded embedding / reranker models (fastembed cache)
 data/models/
-data/recordings/*/
-!data/recordings/.gitkeep
 
 # OS / editors
 .DS_Store

@@ -22,13 +22,24 @@ class Settings(BaseSettings):
     gemini_tier: Literal["free", "paid"] = "free"
     # Tried in order when the main Gemini model is overloaded or rate-limited (comma-separated).
     gemini_fallback_models: str = "gemini-3.5-flash-lite"
+    # Waits (20 s, 40 s, …) when every Gemini model is busy. Benchmarks can afford more.
+    gemini_busy_retries: int = 1
     openai_api_key: SecretStr | None = None
 
-    # App mode
+    # App mode (PLAN.md §16). "replay": no live runs on the server key; visitors watch recorded
+    # runs (data/recordings/), or run live with their own key when BYOK is on.
     app_mode: Literal["live", "replay"] = "live"
     byok_enabled: bool = False
-    record_runs: bool = False
+    replay_speed: float = 2.0  # recorded time / replay time
+    replay_max_gap_s: float = 1.5  # longest pause between replayed events (skips slow waits)
+    replay_retention_hours: int = 24  # replay runs are deleted after this
+    # Abuse limits per client IP (live runs: server key or BYOK; replays are cheap but not free).
+    runs_per_hour_per_ip: int = 10
+    replays_per_hour_per_ip: int = 60
+    max_concurrent_runs: int = 3  # live runs at once, across all visitors
     max_run_cost_usd: float = 1.50
+    # Global cap on billed spend per UTC day (server key): new runs and evals stop past it.
+    max_daily_cost_usd: float = 5.00
 
     # Agent loop (PLAN.md §6.3)
     max_iterations: int = 4  # renders scored per run, including the first version
@@ -53,6 +64,16 @@ class Settings(BaseSettings):
     example_min_similarity: float = 0.85
     max_examples: int = 2
 
+    # Langfuse traces (PLAN.md §14). Off unless both keys are set. Self-hosted: infra/langfuse.
+    langfuse_public_key: str | None = None
+    langfuse_secret_key: SecretStr | None = None
+    langfuse_host: str = "http://localhost:3000"  # as the backend reaches it
+    langfuse_public_url: str | None = None  # as the browser reaches it (default: langfuse_host)
+    langfuse_project_id: str = "d2c-agent"  # for trace links (infra/langfuse sets this id)
+    langfuse_environment: str = "development"
+    # Send prompt and output text (never images or keys). Off by default.
+    langfuse_capture_content: bool = False
+
     # Services
     database_url: str = "postgresql://d2c:d2c@localhost:5432/d2c"
     renderer_url: str = "http://localhost:4001"
@@ -69,6 +90,10 @@ class Settings(BaseSettings):
     @property
     def kb_dir(self) -> Path:
         return self.data_dir / "kb"
+
+    @property
+    def recordings_dir(self) -> Path:
+        return self.data_dir / "recordings"
 
     @property
     def design_systems_dir(self) -> Path:

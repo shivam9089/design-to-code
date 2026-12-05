@@ -3,11 +3,11 @@ import { type BuildError, bundle } from "./bundle.js";
 import { type DiffResult, diffImages } from "./diff.js";
 import { MAX_THEME_CSS, buildHtml, checkThemeCss } from "./html.js";
 import type { GeneratedFiles } from "./policy.js";
-import { closeBrowser, screenshot, type Viewport } from "./screenshot.js";
+import { type A11yResult, closeBrowser, screenshot, type Viewport } from "./screenshot.js";
 
-export const VERSION = "0.5.0";
+export const VERSION = "0.6.0";
 
-type RenderBody = { files: GeneratedFiles; viewport: Viewport; theme_css?: string };
+type RenderBody = { files: GeneratedFiles; viewport: Viewport; theme_css?: string; a11y?: boolean };
 
 export type RenderResponse = {
   ok: boolean;
@@ -16,6 +16,8 @@ export type RenderResponse = {
   build_errors: BuildError[];
   console_errors: string[];
   timings: { bundle_ms: number; render_ms: number | null };
+  /** axe-core results when the request asked for them (`a11y: true`) and the page rendered. */
+  a11y: A11yResult | null;
 };
 
 type DiffBody = { original_png_b64: string; render_png_b64: string };
@@ -41,6 +43,8 @@ const renderSchema = {
       files: { type: "object", additionalProperties: { type: "string" } },
       // Extra Tailwind CSS from a design system (@theme tokens, :root variables).
       theme_css: { type: "string", maxLength: MAX_THEME_CSS },
+      // Run axe-core (WCAG 2 A/AA) on the rendered page.
+      a11y: { type: "boolean" },
       viewport: {
         type: "object",
         required: ["width", "height"],
@@ -69,7 +73,7 @@ export function buildServer(opts: { logger?: boolean } = {}): FastifyInstance {
     status: "ok" as const,
     service: "renderer",
     version: VERSION,
-    capabilities: ["render", "diff", "shadcn-ui", "lucide-react", "theme-css"],
+    capabilities: ["render", "diff", "shadcn-ui", "lucide-react", "theme-css", "a11y"],
   }));
 
   app.post<{ Body: RenderBody }>("/render", { schema: renderSchema }, async (req) => {
@@ -82,6 +86,7 @@ export function buildServer(opts: { logger?: boolean } = {}): FastifyInstance {
         build_errors: [{ message: themeError }],
         console_errors: [],
         timings: { bundle_ms: 0, render_ms: null },
+        a11y: null,
       } satisfies RenderResponse;
     }
     const t0 = performance.now();
@@ -96,11 +101,12 @@ export function buildServer(opts: { logger?: boolean } = {}): FastifyInstance {
         build_errors: bundled.errors,
         console_errors: [],
         timings: { bundle_ms: bundleMs, render_ms: null },
+        a11y: null,
       } satisfies RenderResponse;
     }
 
     const html = buildHtml(bundled.js, req.body.theme_css);
-    const shot = await screenshot(html, req.body.viewport);
+    const shot = await screenshot(html, req.body.viewport, { a11y: req.body.a11y ?? false });
     return {
       ok: shot.consoleErrors.length === 0,
       html,
@@ -108,6 +114,7 @@ export function buildServer(opts: { logger?: boolean } = {}): FastifyInstance {
       build_errors: [],
       console_errors: shot.consoleErrors,
       timings: { bundle_ms: bundleMs, render_ms: shot.renderMs },
+      a11y: shot.a11y,
     } satisfies RenderResponse;
   });
 

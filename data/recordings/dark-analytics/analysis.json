@@ -1,0 +1,159 @@
+{
+  "summary": "Analytics dashboard showing traffic overview with metric summary cards and a monthly bar chart with a time-frame selector.",
+  "page_type": "dashboard",
+  "background_hex": "#0b0b0b",
+  "overall_layout": "A dark-themed analytics dashboard with a top header containing breadcrumb, title, and timeframe selector, followed by a 4-column grid of metric cards, and a large bottom card containing a vertical bar chart for monthly visitors.",
+  "sections": [
+    {
+      "name": "Header",
+      "purpose": "Page title and global timeframe filtering",
+      "layout": "Flex row with title on the left and pill-style timeframe selector on the right",
+      "components": [
+        "breadcrumb title",
+        "main heading",
+        "pill button group"
+      ],
+      "visible_text": [
+        "Analytics",
+        "Traffic overview",
+        "7d",
+        "30d",
+        "12m"
+      ],
+      "bbox": {
+        "x": 0.03,
+        "y": 0.05,
+        "width": 0.94,
+        "height": 0.08
+      }
+    },
+    {
+      "name": "Metrics Grid",
+      "purpose": "Display key performance indicators (Visitors, Sign-ups, Conversion, Bounce rate)",
+      "layout": "4-column grid of dark rectangular cards",
+      "components": [
+        "metric card",
+        "metric label",
+        "metric value",
+        "trend indicator"
+      ],
+      "visible_text": [
+        "Visitors",
+        "1.2M",
+        "+14%",
+        "Sign-ups",
+        "38,420",
+        "+9%",
+        "Conversion",
+        "3.2%",
+        "+0.4 pt",
+        "Bounce rate",
+        "41%",
+        "\u22122 pt"
+      ],
+      "bbox": {
+        "x": 0.03,
+        "y": 0.16,
+        "width": 0.94,
+        "height": 0.16
+      }
+    },
+    {
+      "name": "Monthly Visitors Chart",
+      "purpose": "Visualize traffic trends month by month over the year",
+      "layout": "Large container card featuring a bar chart with 12 vertical bars and a year legend",
+      "components": [
+        "card container",
+        "section title",
+        "status indicator dot",
+        "year label",
+        "bar chart",
+        "x-axis month labels"
+      ],
+      "visible_text": [
+        "Monthly visitors",
+        "2026",
+        "J",
+        "F",
+        "M",
+        "A",
+        "M",
+        "J",
+        "J",
+        "A",
+        "S",
+        "O",
+        "N",
+        "D"
+      ],
+      "bbox": {
+        "x": 0.03,
+        "y": 0.34,
+        "width": 0.94,
+        "height": 0.51
+      }
+    }
+  ],
+  "colors": [
+    {
+      "hex": "#0b0b0b",
+      "usage": "Page background"
+    },
+    {
+      "hex": "#161618",
+      "usage": "Card background"
+    },
+    {
+      "hex": "#ffffff",
+      "usage": "Primary headings and values"
+    },
+    {
+      "hex": "#8e8e93",
+      "usage": "Secondary labels, months, and inactive timeframe text"
+    },
+    {
+      "hex": "#a6fa05",
+      "usage": "Positive trends, November bar highlight, and active year dot"
+    },
+    {
+      "hex": "#ff453a",
+      "usage": "Negative trend indicator for bounce rate"
+    }
+  ],
+  "typography": [
+    {
+      "role": "page title",
+      "size_px": 28,
+      "weight": 700,
+      "line_height_px": 34,
+      "family_hint": "sans-serif"
+    },
+    {
+      "role": "card heading",
+      "size_px": 16,
+      "weight": 500,
+      "line_height_px": 20,
+      "family_hint": "sans-serif"
+    },
+    {
+      "role": "metric value",
+      "size_px": 30,
+      "weight": 700,
+      "line_height_px": 36,
+      "family_hint": "sans-serif"
+    },
+    {
+      "role": "trend label",
+      "size_px": 14,
+      "weight": 600,
+      "line_height_px": 18,
+      "family_hint": "sans-serif"
+    }
+  ],
+  "spacing_and_shape": "Spacious card layout with 16px border radius (rounded-2xl), 24px grid gaps, and generous internal padding.",
+  "icons": [
+    "green dot"
+  ],
+  "ambiguities": [],
+  "questions": []
+}

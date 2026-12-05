@@ -187,3 +187,13 @@ describe('reduceRun', () => {
     expect(state.iterations).toEqual([])
   })
 })
+
+describe('code_delta reset', () => {
+  it('drops the partial code when generation starts over', () => {
+    let s = initialRunState()
+    s = reduceRun(s, ev('code_delta', { text: 'export default fun' }))
+    s = reduceRun(s, ev('code_delta', { text: '', reset: true }))
+    s = reduceRun(s, ev('code_delta', { text: 'export default function App() {}' }))
+    expect(s.streamingCode).toBe('export default function App() {}')
+  })
+})

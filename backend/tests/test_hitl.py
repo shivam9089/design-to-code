@@ -229,7 +229,7 @@ async def test_restart_continues_a_run_from_its_checkpoint(settings):  # noqa: F
     app2.state.checkpointer = app.state.checkpointer
     app2.state.checkpointer_kind = "postgres"
     counts = await recover_runs(app2, settings, lambda _s: provider2)
-    assert counts == {"continued": 1, "waiting": 0, "closed": 0}
+    assert counts == {"continued": 1, "waiting": 0, "closed": 0, "skipped": 0}
     await wait_for_tasks(app2)
 
     assert provider2.calls[0] == "generate"  # analyze was not repeated
@@ -259,3 +259,22 @@ async def test_saving_an_unfinished_run_is_refused(settings):  # noqa: F811
     async with client(app) as c:
         res = await c.post(f"/api/runs/{run_id}/example")
     assert res.status_code == 409 and "not finished" in res.json()["detail"]
+
+
+async def test_restart_leaves_benchmark_runs_to_the_eval_cli(settings):  # noqa: F811
+    from app.runs.models import RunRecord
+
+    app = build_app(settings, FakeProvider(), FakeRenderer())
+    app.state.checkpointer_kind = "postgres"
+    record = RunRecord(
+        run_id="b" * 32,
+        provider="fake",
+        model="m",
+        viewport={"width": 400, "height": 300},
+        original_size=(400, 300),
+        eval={"eval_id": "20261205-000000-x", "sample": "a", "variant": "full"},
+    )
+    app.state.store.create(record)
+    counts = await recover_runs(app, settings, lambda _s: FakeProvider())
+    assert counts == {"continued": 0, "waiting": 0, "closed": 0, "skipped": 1}
+    assert app.state.store.load_record("b" * 32).status == "running"  # left to the eval CLI

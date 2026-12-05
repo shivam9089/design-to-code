@@ -1,0 +1,24 @@
+{
+  "slug": "kanban-board",
+  "title": "Kanban board",
+  "description": "Columns, cards, avatars and tags, built from retrieved component docs.",
+  "category": "app",
+  "source_run_id": "69b22b055d7b47c3b7b81b46c241dab9",
+  "provider": "gemini",
+  "model": "gemini-3.5-flash-lite",
+  "viewport": {
+    "width": 1280,
+    "height": 800
+  },
+  "original_size": [
+    1280,
+    800
+  ],
+  "recorded_at": "2026-12-04T20:38:07.038047Z",
+  "first_score": 0.946,
+  "score": 0.946,
+  "iterations": 1,
+  "duration_ms": 49622,
+  "list_cost_usd": 0.0296,
+  "events": 71
+}

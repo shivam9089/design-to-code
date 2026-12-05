@@ -1,0 +1,142 @@
+{
+  "summary": "Step 2 of 3 sign-up form for creating an account, featuring progress indicator, input fields for full name, email, password, terms agreement checkbox, and continue button.",
+  "page_type": "onboarding",
+  "background_hex": "#ffffff",
+  "overall_layout": "Single-column mobile view with top progress indicator, centered vertical flow, 24px horizontal padding, and full-width form controls.",
+  "sections": [
+    {
+      "name": "Header and Progress",
+      "purpose": "Show current step and title of the onboarding screen",
+      "layout": "Vertical stack with top progress bars and left-aligned text",
+      "components": [
+        "progress bar indicator",
+        "step text",
+        "heading",
+        "subheading"
+      ],
+      "visible_text": [
+        "Step 2 of 3",
+        "Create your account",
+        "It takes less than a minute."
+      ],
+      "bbox": {
+        "x": 0.06,
+        "y": 0.07,
+        "width": 0.88,
+        "height": 0.16
+      }
+    },
+    {
+      "name": "Form Fields",
+      "purpose": "Collect user credentials and agreement",
+      "layout": "Vertical stack of labeled input fields, helper text, and a checkbox",
+      "components": [
+        "input label",
+        "text input",
+        "password input",
+        "helper text",
+        "checkbox with check mark"
+      ],
+      "visible_text": [
+        "Full name",
+        "Lena Hoffmann",
+        "Email",
+        "lena@hoffmann.de",
+        "Password",
+        "...........",
+        "At least 8 characters, with a number and a symbol.",
+        "I agree to the Terms of Service and the Privacy Policy."
+      ],
+      "bbox": {
+        "x": 0.06,
+        "y": 0.26,
+        "width": 0.88,
+        "height": 0.46
+      }
+    },
+    {
+      "name": "Action and Footer",
+      "purpose": "Submit the form and navigate to next step or login",
+      "layout": "Vertical stack with primary full-width button and centered footer text",
+      "components": [
+        "primary solid button",
+        "footer text link"
+      ],
+      "visible_text": [
+        "Continue",
+        "Already have an account? Log in"
+      ],
+      "bbox": {
+        "x": 0.06,
+        "y": 0.82,
+        "width": 0.88,
+        "height": 0.12
+      }
+    }
+  ],
+  "colors": [
+    {
+      "hex": "#ffffff",
+      "usage": "Page background and input backgrounds"
+    },
+    {
+      "hex": "#f43f5e",
+      "usage": "Progress bar fill, checkbox background, primary button background, step text, and log in link text"
+    },
+    {
+      "hex": "#e5e7eb",
+      "usage": "Inactive progress bar segment and input borders"
+    },
+    {
+      "hex": "#0f172a",
+      "usage": "Main heading text"
+    },
+    {
+      "hex": "#4b5563",
+      "usage": "Labels, subtitles, helper text, and body text"
+    }
+  ],
+  "typography": [
+    {
+      "role": "Step Indicator",
+      "size_px": 14,
+      "weight": 600,
+      "line_height_px": 20,
+      "family_hint": "sans-serif"
+    },
+    {
+      "role": "Heading",
+      "size_px": 28,
+      "weight": 700,
+      "line_height_px": 36,
+      "family_hint": "sans-serif"
+    },
+    {
+      "role": "Subheading & Labels",
+      "size_px": 14,
+      "weight": 500,
+      "line_height_px": 20,
+      "family_hint": "sans-serif"
+    },
+    {
+      "role": "Input Text",
+      "size_px": 16,
+      "weight": 400,
+      "line_height_px": 24,
+      "family_hint": "sans-serif"
+    },
+    {
+      "role": "Button Text",
+      "size_px": 16,
+      "weight": 600,
+      "line_height_px": 24,
+      "family_hint": "sans-serif"
+    }
+  ],
+  "spacing_and_shape": "Consistent vertical spacing of 16px to 24px between form elements. Inputs feature rounded corners (rounded-xl) with generous inner padding. Primary button uses rounded-xl corners.",
+  "icons": [
+    "check mark"
+  ],
+  "ambiguities": [],
+  "questions": []
+}

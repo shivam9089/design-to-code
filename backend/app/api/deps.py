@@ -5,7 +5,6 @@ from typing import TYPE_CHECKING
 
 from fastapi import Request
 
-from app.core.config import Settings
 from app.llm.base import LLMProvider
 from app.llm.registry import get_provider
 from app.renderer_client import RendererClient
@@ -15,7 +14,9 @@ from app.runs.store import RunStore
 if TYPE_CHECKING:
     from app.rag.service import Knowledge
 
-ProviderFactory = Callable[[Settings], LLMProvider]
+# get_provider(settings, *, api_key=None, model=None, provider=None) — the keyword arguments
+# carry a visitor's key (BYOK).
+ProviderFactory = Callable[..., LLMProvider]
 
 
 def get_store(request: Request) -> RunStore:

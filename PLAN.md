@@ -439,6 +439,8 @@ These are the headline numbers for the resume and README:
 - The evals dashboard shows a comparison.
 - CI runs a **5-sample smoke eval** on PRs that touch prompts (only when an API key is present) and fails if the mean score drops by more than 0.05.
 
+**As built (Phase 7):** 15 screens (not 40) in `data/benchmark/`, incl. a prompt-injection screen; runner `python -m app.evals.run` writes files to `data/evals/<id>/` (not the DB); the Evals page reads them via `/api/evals`. Metrics also cover token adherence and prompt-injection compliance. First ablation (Gemini flash-lite): all variants within noise of one-shot (≈90 %); results and caveats in `data/eval/benchmark_results.md`. Still open: repeats per cell, the Claude run, the CI smoke eval.
+
 ---
 
 ## 14. Observability
@@ -446,6 +448,8 @@ These are the headline numbers for the resume and README:
 - Langfuse traces: one trace per run, one span per node, LLM generations with tokens and cost, and tool spans (render/diff timings).
 - Structured JSON logs with `run_id`.
 - A run detail page links to its Langfuse trace.
+
+**As built (Phase 7):** self-hosted Langfuse v4 (`infra/langfuse`); trace id = run id, typed observations (agent / retriever / tool / evaluator / generation), similarity scores, eval id as session; prompt text only with `LANGFUSE_CAPTURE_CONTENT=true`. Spend: `list_cost_usd` per call, `/api/costs`, daily cap.
 
 ---
 
@@ -485,8 +489,8 @@ These are estimates. Phase 1 logs real token usage per call, and this table gets
 
 ### Replay mode (free public demo)
 
-- **Record:** with `RECORD_RUNS=true`, every agent event (SSE payloads with timing), screenshot, diff image and code snapshot of a run is saved as a bundle under `data/recordings/<slug>/`.
-- **Replay:** with `APP_MODE=replay`, `POST /api/runs` with a sample screenshot streams the recorded events back with their original timing, scaled by a speed setting. The UI is identical to a live run: steps panel, streaming code, timeline, scores.
+- **Record:** `python -m app.demo.record <run_id> --slug … --title …` copies a chosen finished run (events with timing, screenshots, diff images, code snapshots) into a bundle under `data/recordings/<slug>/`. *(As built: a CLI instead of `RECORD_RUNS=true`, so only curated runs on sample designs become public.)*
+- **Replay:** with `APP_MODE=replay`, the visitor picks a recording from a gallery and `POST /api/recordings/{slug}/replay` streams its events back with their original timing, scaled by a speed setting (long waits capped). The UI is identical to a live run: steps panel, streaming code, timeline, scores.
 - The demo ships 5–10 curated recordings (landing page, dashboard, pricing, form, mobile). A "Try live with your key" button switches to BYOK.
 - No LLM calls and no API key are needed, so the public demo has no running cost and nothing to break.
 
@@ -564,6 +568,8 @@ Each phase ends with something demoable.
 - **Live demo** with sample screenshots preloaded.
 - **Example bullet** (fill in real numbers after Phase 7):
   > Built a design-to-code agent (React, FastAPI, LangGraph, Claude Opus 5.5, pgvector) that converts UI screenshots into React/Tailwind components. It uses hybrid multimodal RAG over component docs, user design systems and past generations, and self-corrects through a render → visual-diff → critique → patch loop with human-in-the-loop review. It improved the combined similarity score from X to Y across a 40-screen benchmark in an average of Z iterations at $C per run.
+- **Status after Phase 7:** X/Y/Z/C wait for the Claude run (the flash-lite ablation showed no loop gain beyond noise at a 0.90 target, so it isn't a headline). Bullet that is true today:
+  > … evaluated with a 15-screen benchmark and 4-way ablation harness (paired deltas, axe-core accessibility, design-token adherence, prompt-injection checks) traced in self-hosted Langfuse; 60/60 benchmark runs rendered, 0 prompt injections followed, ~$0.03 per run at list price on Gemini flash-lite.
 
 ---
 

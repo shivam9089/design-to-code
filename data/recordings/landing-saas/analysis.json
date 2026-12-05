@@ -1,0 +1,162 @@
+{
+  "summary": "A clean SaaS landing page hero section for Flowly with navigation, a bold headline with an orange accent, announcement badge, dual CTA buttons, and a three-column feature card grid.",
+  "page_type": "Landing page hero",
+  "background_hex": "#ffffff",
+  "overall_layout": "Centered layout featuring a top header navigation, centered hero content with generous whitespace, and a 3-column grid of feature cards at the bottom.",
+  "sections": [
+    {
+      "name": "Navigation Header",
+      "purpose": "Site navigation and user authentication entry points",
+      "layout": "Flexbox row with logo on left, centered nav links, and right-aligned auth buttons",
+      "components": [
+        "logo",
+        "nav links",
+        "text link",
+        "solid button"
+      ],
+      "visible_text": [
+        "flowly",
+        "Features",
+        "Customers",
+        "Pricing",
+        "Changelog",
+        "Log in",
+        "Get started"
+      ],
+      "bbox": {
+        "x": 0.05,
+        "y": 0.03,
+        "width": 0.9,
+        "height": 0.06
+      }
+    },
+    {
+      "name": "Hero Section",
+      "purpose": "Value proposition presentation and primary call to action",
+      "layout": "Centered vertical stack with announcement badge, large headline, descriptive subtitle, and dual CTA buttons",
+      "components": [
+        "announcement badge",
+        "heading",
+        "subtitle",
+        "primary solid button",
+        "outline button"
+      ],
+      "visible_text": [
+        "New \u00b7 Offline mode is here",
+        "Plan less. Ship more.",
+        "Flowly turns scattered tasks into one calm timeline your whole team can trust.",
+        "Start free trial",
+        "Book a demo"
+      ],
+      "bbox": {
+        "x": 0.1,
+        "y": 0.17,
+        "width": 0.8,
+        "height": 0.38
+      }
+    },
+    {
+      "name": "Feature Cards Grid",
+      "purpose": "Highlight key product benefits and capabilities",
+      "layout": "Three-column grid of cards containing icons, titles, and descriptions",
+      "components": [
+        "feature card",
+        "icon container",
+        "card heading",
+        "card body text"
+      ],
+      "visible_text": [
+        "Instant sync",
+        "Changes reach every device in under 100 ms.",
+        "Private by default",
+        "End-to-end encryption on every plan.",
+        "Usage insights",
+        "See where your team spends its time."
+      ],
+      "bbox": {
+        "x": 0.08,
+        "y": 0.61,
+        "width": 0.84,
+        "height": 0.28
+      }
+    }
+  ],
+  "colors": [
+    {
+      "hex": "#ffffff",
+      "usage": "Page background and card background"
+    },
+    {
+      "hex": "#0f172a",
+      "usage": "Main headline text, dark navigation button background"
+    },
+    {
+      "hex": "#ff6600",
+      "usage": "Accent color for logo dot, second half of headline, primary CTA button, badge accent, and feature icons"
+    },
+    {
+      "hex": "#4b5563",
+      "usage": "Subtitle and body text, navigation links"
+    },
+    {
+      "hex": "#fff7ed",
+      "usage": "Announcement badge background"
+    },
+    {
+      "hex": "#e5e7eb",
+      "usage": "Feature card borders and outline button border"
+    }
+  ],
+  "typography": [
+    {
+      "role": "Nav links",
+      "size_px": 14,
+      "weight": 500,
+      "line_height_px": 20,
+      "family_hint": "sans-serif"
+    },
+    {
+      "role": "Main headline",
+      "size_px": 60,
+      "weight": 800,
+      "line_height_px": 72,
+      "family_hint": "sans-serif"
+    },
+    {
+      "role": "Subtitle",
+      "size_px": 18,
+      "weight": 400,
+      "line_height_px": 28,
+      "family_hint": "sans-serif"
+    },
+    {
+      "role": "Button text",
+      "size_px": 15,
+      "weight": 600,
+      "line_height_px": 20,
+      "family_hint": "sans-serif"
+    },
+    {
+      "role": "Card heading",
+      "size_px": 16,
+      "weight": 600,
+      "line_height_px": 24,
+      "family_hint": "sans-serif"
+    },
+    {
+      "role": "Card body",
+      "size_px": 14,
+      "weight": 400,
+      "line_height_px": 20,
+      "family_hint": "sans-serif"
+    }
+  ],
+  "spacing_and_shape": "Ample vertical padding and spacing between sections. Cards feature subtle rounded corners (approx 12px border radius) and thin gray borders. Badges and buttons use pill or rounded-lg styling.",
+  "icons": [
+    "lightning bolt",
+    "padlock",
+    "bar chart"
+  ],
+  "ambiguities": [],
+  "questions": []
+}

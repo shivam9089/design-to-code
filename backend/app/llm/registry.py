@@ -1,30 +1,54 @@
 from app.core.config import Settings
 from app.llm.base import LLMProvider
 
+# Models a visitor may pick with their own key (BYOK, PLAN.md §7.5); the first is the default.
+# Every one has a price in pricing.py, so the per-run cost cap protects the visitor too.
+BYOK_MODELS: dict[str, tuple[str, ...]] = {
+    "anthropic": ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"),
+    "gemini": ("gemini-3.8-flash", "gemini-3.5-flash-lite"),
+}
+
 
 def get_provider(
-    settings: Settings, *, api_key: str | None = None, model: str | None = None
+    settings: Settings,
+    *,
+    api_key: str | None = None,
+    model: str | None = None,
+    provider: str | None = None,
 ) -> LLMProvider:
-    """Resolves the configured provider. `api_key` overrides the server key (BYOK, Phase 8)."""
-    model = model or settings.resolved_llm_model
+    """Resolves the configured provider. `api_key` (+ `provider`, `model`) is a visitor's key
+    (BYOK): it lives only in the returned object, never in settings, logs or storage."""
+    name = provider or settings.llm_provider
+    byok = api_key is not None
+    if model is None:
+        model = BYOK_MODELS[name][0] if byok and name in BYOK_MODELS else None
+        model = model or settings.resolved_llm_model
 
-    if settings.llm_provider == "anthropic":
+    if name == "anthropic":
         from app.llm.anthropic_provider import AnthropicProvider
 
         key = api_key or _secret(settings.anthropic_api_key)
         return AnthropicProvider(model, api_key=key)
 
-    if settings.llm_provider == "gemini":
+    if name == "gemini":
         from app.llm.gemini_provider import GeminiProvider
 
-        key = api_key or _secret(settings.gemini_api_key)
+        if byok:
+            # A visitor's key: no fallback to models they didn't pick, and costs estimated at the
+            # paid price (we can't tell their tier), so the per-run cost cap applies.
+            return GeminiProvider(model, api_key=api_key, tier="paid")
+        key = _secret(settings.gemini_api_key)
         fallbacks = [m.strip() for m in settings.gemini_fallback_models.split(",") if m.strip()]
         return GeminiProvider(
-            model, api_key=key, tier=settings.gemini_tier, fallback_models=fallbacks
+            model,
+            api_key=key,
+            tier=settings.gemini_tier,
+            fallback_models=fallbacks,
+            busy_retries=settings.gemini_busy_retries,
         )
 
     raise NotImplementedError(
-        f"LLM provider '{settings.llm_provider}' is not implemented yet (planned for Phase 9)."
+        f"LLM provider '{name}' is not implemented yet (planned for Phase 9)."
     )
 
 

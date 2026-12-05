@@ -17,6 +17,7 @@ from typing import Any, Literal
 
 from google import genai
 from google.genai import _interactions_errors as interactions_errors
+from google.genai import errors as genai_errors
 from google.genai import types as genai_types
 from google.genai._gaos.errors import GenAiError
 from pydantic import ValidationError
@@ -55,6 +56,11 @@ _cooldown_until: dict[str, float] = {}
 # are usually short). Only applies while nothing has been streamed.
 BUSY_RETRY_DELAY_SECONDS = 20.0
 BUSY_RETRIES = 1
+
+# A stream that sends nothing (no event at all) for this long is treated as unavailable. Without
+# it a dropped connection can hang a run forever (an eval run sat in `analyze` for 11 hours).
+# Generous, because thinking can be quiet for a while before the first delta.
+STREAM_IDLE_TIMEOUT_SECONDS = 300.0
 
 # Error codes in a stream "error" event that mean "try later" rather than "bad request".
 _UNAVAILABLE_CODES = {"unavailable", "internal", "503", "500", "deadline_exceeded", "504"}
@@ -128,14 +134,32 @@ class GeminiProvider:
         fallback_models: Sequence[str] = (),
         client: genai.Client | None = None,
         busy_retry_delay: float | None = None,  # None → BUSY_RETRY_DELAY_SECONDS
+        busy_retries: int = BUSY_RETRIES,
+        idle_timeout: float = STREAM_IDLE_TIMEOUT_SECONDS,
     ):
         self.model = model
+        self._idle_timeout = idle_timeout
         self._busy_retry_delay = busy_retry_delay
+        self._busy_retries = busy_retries
         self.tier = tier
         self.fallback_models = [m for m in fallback_models if m and m != model]
         self._client = client or genai.Client(
             api_key=api_key, http_options=genai_types.HttpOptions(retry_options=_RETRY)
         )
+
+    async def check_key(self) -> None:
+        try:
+            await asyncio.wait_for(self._client.aio.models.get(model=self.model), timeout=15)
+        except genai_errors.APIError as e:
+            if e.code in (400, 401, 403):  # an invalid key is a 400 "API key not valid"
+                raise LLMAuthError("The Gemini API key was rejected.") from e
+            if e.code == 404:
+                raise LLMAuthError(f"{self.model} isn't available to this key.") from e
+            if e.code == 429:
+                raise LLMRateLimitError("This key is rate limited right now.") from e
+            raise LLMUnavailableError(f"Gemini error {e.code} while checking the key.") from e
+        except (TimeoutError, *_SDK_CONNECTION_ERRORS) as e:
+            raise LLMUnavailableError("Could not reach the Gemini API.") from e
 
     def build_request(
         self,
@@ -201,15 +225,15 @@ class GeminiProvider:
         now = time.monotonic()
         models = [m for m in candidates[:-1] if _cooldown_until.get(m, 0) <= now]
         models.append(candidates[-1])
-        for attempt in range(BUSY_RETRIES + 1):
+        for attempt in range(self._busy_retries + 1):
             try:
                 return await self._run_models(step, request, models, on_text)
             except (LLMUnavailableError, LLMRateLimitError) as e:
-                if attempt == BUSY_RETRIES or getattr(e, "streamed", False):
+                if attempt == self._busy_retries or getattr(e, "streamed", False):
                     raise
                 delay = self._busy_retry_delay
                 if delay is None:
-                    delay = BUSY_RETRY_DELAY_SECONDS
+                    delay = BUSY_RETRY_DELAY_SECONDS * (attempt + 1)  # 20 s, 40 s, …
                 log.warning("All Gemini models busy; retrying in %.0f s", delay)
                 await asyncio.sleep(delay)
                 models = candidates  # after waiting, give every model another chance
@@ -233,9 +257,11 @@ class GeminiProvider:
             streamed = False
 
             async def tracking(text: str) -> None:
+                # Only text forwarded to a listener makes a retry unsafe (it would be sent
+                # twice). Structured calls have no listener, so they can always retry.
                 nonlocal streamed
-                streamed = True
                 if on_text is not None:
+                    streamed = True
                     await on_text(text)
 
             try:
@@ -261,32 +287,39 @@ class GeminiProvider:
         usage = Usage()
         status: str | None = None
         interaction_id: str | None = None
+        loop = asyncio.get_running_loop()
         try:
-            stream = await self._client.aio.interactions.create(**request)
-            async for event in stream:
-                kind = getattr(event, "event_type", None)
-                if kind == "step.delta":
-                    delta = event.delta
-                    if getattr(delta, "type", None) == "text" and delta.text:
-                        parts.append(delta.text)
-                        await on_text(delta.text)
-                elif kind == "interaction.completed":
-                    interaction = event.interaction
-                    # With automatic continuation, each hop ends with its own completed event
-                    # and reports only its own usage, so usage is summed across hops.
-                    hop = self._usage(interaction.usage)
-                    usage = Usage(
-                        input_tokens=usage.input_tokens + hop.input_tokens,
-                        output_tokens=usage.output_tokens + hop.output_tokens,
-                        cache_read_input_tokens=usage.cache_read_input_tokens
-                        + hop.cache_read_input_tokens,
-                    )
-                    status, interaction_id = interaction.status, interaction.id
-                elif kind == "error":
-                    error = getattr(event, "error", None)
-                    raise stream_error(
-                        model, getattr(error, "code", None), getattr(error, "message", None)
-                    )
+            async with asyncio.timeout(self._idle_timeout) as idle:
+                stream = await self._client.aio.interactions.create(**request)
+                async for event in stream:
+                    idle.reschedule(loop.time() + self._idle_timeout)
+                    kind = getattr(event, "event_type", None)
+                    if kind == "step.delta":
+                        delta = event.delta
+                        if getattr(delta, "type", None) == "text" and delta.text:
+                            parts.append(delta.text)
+                            await on_text(delta.text)
+                    elif kind == "interaction.completed":
+                        interaction = event.interaction
+                        # With automatic continuation, each hop ends with its own completed
+                        # event and reports only its own usage, so usage is summed across hops.
+                        hop = self._usage(interaction.usage)
+                        usage = Usage(
+                            input_tokens=usage.input_tokens + hop.input_tokens,
+                            output_tokens=usage.output_tokens + hop.output_tokens,
+                            cache_read_input_tokens=usage.cache_read_input_tokens
+                            + hop.cache_read_input_tokens,
+                        )
+                        status, interaction_id = interaction.status, interaction.id
+                    elif kind == "error":
+                        error = getattr(event, "error", None)
+                        raise stream_error(
+                            model, getattr(error, "code", None), getattr(error, "message", None)
+                        )
+        except TimeoutError as e:
+            raise LLMUnavailableError(
+                f"Gemini {model} stopped responding (nothing for {self._idle_timeout:.0f} s)."
+            ) from e
         except _SDK_HTTP_ERRORS as e:
             status_code = getattr(e, "status_code", None)
             detail = getattr(e, "message", None) or str(e)
@@ -312,6 +345,7 @@ class GeminiProvider:
             model=model,
             usage=usage,
             cost_usd=0.0 if self.tier == "free" else cost_usd(model, usage),
+            list_cost_usd=cost_usd(model, usage),
             latency_ms=int((time.perf_counter() - started) * 1000),
             stop_reason=status,
             request_id=interaction_id,

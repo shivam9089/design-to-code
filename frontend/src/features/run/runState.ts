@@ -6,6 +6,7 @@ import type {
   Retrieved,
   RunEvent,
   Pending,
+  ReplayInfo,
   RunStatus,
   ScoreData,
   StepId,
@@ -52,6 +53,8 @@ export type RunState = {
   retrieved: Retrieved | null | undefined // undefined: not retrieved yet; null: RAG was off
   tokens: TokensInfo | null // measured colors and design-system token mapping
   interactive: boolean
+  replay: ReplayInfo | null // a recorded run played back
+  byok: boolean // ran on the visitor's own key
   pending: Pending | null // what a paused run waits for
   review: { action: string; saved?: boolean; note?: string | null } | null // last review outcome
   designSystem: { id: string; name: string } | null
@@ -96,6 +99,8 @@ export const initialRunState = (runId: string | null = null): RunState => ({
   tokens: null,
   designSystem: null,
   interactive: false,
+  replay: null,
+  byok: false,
   pending: null,
   review: null,
   bestIteration: null,
@@ -181,6 +186,8 @@ export function reduceRun(state: RunState, event: RunEvent): RunState {
         limits: event.data.limits ?? null,
         designSystem: event.data.design_system ?? null,
         interactive: event.data.interactive ?? false,
+        replay: event.data.replay ?? null,
+        byok: event.data.byok ?? false,
       }
     case 'step_started': {
       const { step: id, label, iteration } = event.data
@@ -220,7 +227,8 @@ export function reduceRun(state: RunState, event: RunEvent): RunState {
       return { ...s, iterations }
     }
     case 'code_delta':
-      return { ...s, streamingCode: s.streamingCode + event.data.text }
+      // reset: the provider failed mid-stream and generation starts over.
+      return { ...s, streamingCode: (event.data.reset ? '' : s.streamingCode) + event.data.text }
     case 'file_updated': {
       const files = { ...s.files, [event.data.path]: event.data.content }
       const { iteration } = event.data

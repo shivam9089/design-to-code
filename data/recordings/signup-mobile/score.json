@@ -1,0 +1,145 @@
+{
+  "score": 0.8867,
+  "pixel_score": 0.9477,
+  "ssim": 0.7429,
+  "critique_score": 1.0,
+  "weights": {
+    "ssim": 0.4,
+    "pixel": 0.2,
+    "critique": 0.4
+  },
+  "iteration": 0,
+  "summary": "The rendered implementation matches the original design with pixel-perfection across all typography, spacing, colors, and components.",
+  "issues": [
+    {
+      "title": "Region at x=0.06 y=0.06 differs (21% pixels)",
+      "category": "layout",
+      "severity": "high",
+      "region": {
+        "x": 0.0641025641025641,
+        "y": 0.05924170616113744,
+        "width": 0.19230769230769232,
+        "height": 0.1481042654028436
+      },
+      "observed": "The render differs here (SSIM 0.29).",
+      "expected": "The same content, position, size and colors as the original here.",
+      "fix": "Compare this region in both images; correct spacing, sizes, colors or text so it matches the original.",
+      "source": "diff"
+    },
+    {
+      "title": "Region at x=0.19 y=0.12 differs (15% pixels)",
+      "category": "layout",
+      "severity": "high",
+      "region": {
+        "x": 0.19230769230769232,
+        "y": 0.11848341232227488,
+        "width": 0.32051282051282054,
+        "height": 0.11848341232227488
+      },
+      "observed": "The render differs here (SSIM 0.37).",
+      "expected": "The same content, position, size and colors as the original here.",
+      "fix": "Compare this region in both images; correct spacing, sizes, colors or text so it matches the original.",
+      "source": "diff"
+    }
+  ],
+  "regions": [
+    {
+      "x": 25,
+      "y": 50,
+      "width": 75,
+      "height": 125,
+      "pixel_mismatch": 0.2128,
+      "ssim": 0.2897,
+      "severity": "high"
+    },
+    {
+      "x": 75,
+      "y": 100,
+      "width": 125,
+      "height": 100,
+      "pixel_mismatch": 0.1496,
+      "ssim": 0.3727,
+      "severity": "high"
+    },
+    {
+      "x": 150,
+      "y": 700,
+      "width": 125,
+      "height": 100,
+      "pixel_mismatch": 0.1634,
+      "ssim": 0.4772,
+      "severity": "medium"
+    },
+    {
+      "x": 25,
+      "y": 450,
+      "width": 75,
+      "height": 125,
+      "pixel_mismatch": 0.1239,
+      "ssim": 0.4279,
+      "severity": "medium"
+    },
+    {
+      "x": 200,
+      "y": 100,
+      "width": 125,
+      "height": 100,
+      "pixel_mismatch": 0.1424,
+      "ssim": 0.4289,
+      "severity": "high"
+    },
+    {
+      "x": 25,
+      "y": 325,
+      "width": 100,
+      "height": 75,
+      "pixel_mismatch": 0.1411,
+      "ssim": 0.3978,
+      "severity": "high"
+    },
+    {
+      "x": 25,
+      "y": 175,
+      "width": 100,
+      "height": 75,
+      "pixel_mismatch": 0.1582,
+      "ssim": 0.3596,
+      "severity": "high"
+    },
+    {
+      "x": 100,
+      "y": 500,
+      "width": 125,
+      "height": 75,
+      "pixel_mismatch": 0.0925,
+      "ssim": 0.4882,
+      "severity": "medium"
+    }
+  ],
+  "size_mismatch": null,
+  "render_errors": [],
+  "token_usage": null,
+  "a11y": {
+    "violations": [
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "help": "Elements must meet minimum color contrast ratio thresholds",
+        "nodes": 3
+      },
+      {
+        "id": "document-title",
+        "impact": "serious",
+        "help": "Documents must have <title> element to aid in navigation",
+        "nodes": 1
+      },
+      {
+        "id": "label",
+        "impact": "critical",
+        "help": "Form elements must have labels",
+        "nodes": 3
+      }
+    ],
+    "error": null
+  }
+}

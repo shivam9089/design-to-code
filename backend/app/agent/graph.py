@@ -25,6 +25,7 @@ The state holds only plain data, so any LangGraph checkpointer (memory, Postgres
 Images and renders live in the run folder (RunStore), keyed by iteration.
 """
 
+import asyncio
 import base64
 import operator
 from typing import Annotated, Any, Literal, TypedDict
@@ -41,7 +42,7 @@ from app.agent.scoring import combined_score
 from app.designsys.adherence import color_usage
 from app.designsys.palette import as_dicts, map_colors, measure_palette, tokens_context
 from app.images import crop_region, llm_copy
-from app.llm.base import Effort, LLMImage
+from app.llm.base import Effort, LLMImage, LLMRateLimitError, LLMUnavailableError
 from app.rag.examples import examples_context, save_run
 from app.runs.store import iteration_path
 
@@ -52,11 +53,14 @@ EFFORT: dict[str, Effort] = {
     "patch": "high",
     "repair": "medium",
 }
-MAX_REPAIRS = 2  # per iteration
+MAX_REPAIRS = 2  # per iteration (default; LoopLimits.max_repairs)
 MIN_GAIN = 0.01  # a smaller improvement counts as stagnation
 STAGNATION_LIMIT = 2  # stop after this many iterations in a row without real progress
 MAX_CRITIQUE_ISSUES = 6
 ISSUES_PER_PATCH = 3
+GENERATE_RETRIES = 2  # restarts of a generation stream that failed mid-way (provider busy)
+GENERATE_RETRY_DELAY_SECONDS = 30.0
+DIFF_ISSUES = 2  # diff regions turned into issues when the critique finds none
 COST_STOP_FRACTION = 0.85  # don't start another iteration past this share of the budget
 RENDER_ASSETS = ("render.png", "render.html", "diff.png", "score.json")
 # Prompt versions: v2 adds icon descriptions (analyze) and the retrieved context (generate,
@@ -89,6 +93,7 @@ class AgentState(TypedDict, total=False):
     has_screenshot: bool
     render_errors: list[str]
     build_failed: bool
+    a11y: dict[str, Any] | None  # axe-core result of the latest render
     outcome: Outcome | None
     last: dict[str, Any] | None  # latest score: {iteration, score, ssim, pixel_score, issues}
     best: dict[str, Any] | None  # {iteration, score, files, issues}
@@ -153,6 +158,29 @@ def user_issue(region: dict[str, float], feedback: str) -> dict[str, Any]:
     }
 
 
+def _diff_issues(regions: list[Any], w: int, h: int) -> list[dict[str, Any]]:
+    """Issues for the worst diff regions, used when the critique reports none."""
+    out = []
+    for r in regions:
+        if r.severity == "low" or len(out) >= DIFF_ISSUES:
+            continue
+        x, y = r.x / w, r.y / h
+        out.append(
+            {
+                "title": f"Region at x={x:.2f} y={y:.2f} differs ({_pct(r.pixel_mismatch)} pixels)",
+                "category": "layout",
+                "severity": r.severity,
+                "region": {"x": x, "y": y, "width": r.width / w, "height": r.height / h},
+                "observed": f"The render differs here (SSIM {r.ssim:.2f}).",
+                "expected": "The same content, position, size and colors as the original here.",
+                "fix": "Compare this region in both images; correct spacing, sizes, colors or "
+                "text so it matches the original.",
+                "source": "diff",
+            }
+        )
+    return out
+
+
 def _docs(retrieved: dict[str, Any] | None, intro: str) -> str:
     if not retrieved or not retrieved.get("context"):
         return ""
@@ -164,6 +192,10 @@ def build_graph(ctx: RunContext):  # noqa: C901 - nodes are small closures over 
     store, run_id = ctx.store, ctx.run_id
     ds = ctx.design_system
     ds_tokens = ds.tokens if ds else None
+    # Ablations (app/evals) may pin older prompt versions or another effort per step.
+    versions = {**PROMPT_VERSION, **ctx.prompt_versions}
+    effort = {**EFFORT, **ctx.effort}
+    max_repairs = ctx.limits.max_repairs
 
     def save_iteration_file(n: int, name: str, data: bytes) -> None:
         store.save_bytes(run_id, iteration_path(n, name), data)
@@ -182,13 +214,13 @@ def build_graph(ctx: RunContext):  # noqa: C901 - nodes are small closures over 
                 system=prompts.system_prompt(),
                 prompt=prompts.render(
                     "analyze",
-                    PROMPT_VERSION["analyze"],
+                    versions["analyze"],
                     width=ctx.viewport.width,
                     height=ctx.viewport.height,
                 ),
                 schema=LayoutAnalysis,
                 images=[original],
-                effort=EFFORT["analyze"],
+                effort=effort["analyze"],
             )
             ctx.record_call(call)
             store.save_json(run_id, "analysis.json", analysis.model_dump())
@@ -261,9 +293,21 @@ def build_graph(ctx: RunContext):  # noqa: C901 - nodes are small closures over 
             if ctx.examples is not None and ctx.max_examples > 0:
                 reference = store.load_bytes(run_id, "reference.png")
                 if reference is not None:
+                    capped = ctx.max_example_image_similarity is not None
                     examples = await ctx.examples.similar(
-                        reference, analysis, k=ctx.max_examples, exclude_run_id=run_id
+                        reference,
+                        analysis,
+                        k=ctx.max_examples + (2 if capped else 0),
+                        exclude_run_id=run_id,
                     )
+                    if capped:
+                        # Benchmarks: a saved run of the same screenshot would leak the answer.
+                        examples = [
+                            e
+                            for e in examples
+                            if e.image_similarity < ctx.max_example_image_similarity
+                        ]
+                    examples = examples[: ctx.max_examples]
             if ctx.rag is None and not examples:
                 info["summary"] = "skipped: no knowledge base (plain Tailwind)"
                 ctx.emit("retrieved", {"retrieved": None})
@@ -298,33 +342,44 @@ def build_graph(ctx: RunContext):  # noqa: C901 - nodes are small closures over 
     async def generate(state: AgentState) -> AgentState:
         ctx.emit("iteration_started", {"iteration": 0, "kind": "generate"})
         async with ctx.step("generate", "Generating React + Tailwind code", 0) as info:
-            buffer = DeltaBuffer(ctx)
-            text, call = await ctx.provider.stream_text(
-                step="generate",
-                system=prompts.system_prompt(),
-                prompt=prompts.render(
-                    "generate",
-                    PROMPT_VERSION["generate"],
-                    width=ctx.viewport.width,
-                    height=ctx.viewport.height,
-                    analysis_json=LayoutAnalysis.model_validate(state["analysis"]).model_dump_json(
-                        indent=2
-                    ),
-                    clarifications=_clarifications(state),
-                    tokens=(state.get("tokens") or {}).get("context", ""),
-                    examples=(state.get("retrieved") or {}).get("examples_context", ""),
-                    context=_docs(
-                        state.get("retrieved"),
-                        "Reference docs retrieved for this design. Use them for correct imports, "
-                        "component APIs and default classes:",
-                    ),
-                    imports_rule=IMPORTS_WITH_UI if state.get("ui_library") else IMPORTS_PLAIN,
-                    styling_rule=STYLING_DS if ds else STYLING_PLAIN,
+            prompt = prompts.render(
+                "generate",
+                versions["generate"],
+                width=ctx.viewport.width,
+                height=ctx.viewport.height,
+                analysis_json=LayoutAnalysis.model_validate(state["analysis"]).model_dump_json(
+                    indent=2
                 ),
-                images=[original],
-                effort=EFFORT["generate"],
-                on_text=buffer.add,
+                clarifications=_clarifications(state),
+                tokens=(state.get("tokens") or {}).get("context", ""),
+                examples=(state.get("retrieved") or {}).get("examples_context", ""),
+                context=_docs(
+                    state.get("retrieved"),
+                    "Reference docs retrieved for this design. Use them for correct imports, "
+                    "component APIs and default classes:",
+                ),
+                imports_rule=IMPORTS_WITH_UI if state.get("ui_library") else IMPORTS_PLAIN,
+                styling_rule=STYLING_DS if ds else STYLING_PLAIN,
             )
+            for attempt in range(GENERATE_RETRIES + 1):
+                buffer = DeltaBuffer(ctx)
+                try:
+                    text, call = await ctx.provider.stream_text(
+                        step="generate",
+                        system=prompts.system_prompt(),
+                        prompt=prompt,
+                        images=[original],
+                        effort=effort["generate"],
+                        on_text=buffer.add,
+                    )
+                    break
+                except (LLMUnavailableError, LLMRateLimitError):
+                    # The provider gives up on a stream that failed mid-way (its text was
+                    # already shown). Start over: the UI drops the partial code first.
+                    if attempt == GENERATE_RETRIES:
+                        raise
+                    ctx.emit("code_delta", {"text": "", "reset": True})
+                    await asyncio.sleep(GENERATE_RETRY_DELAY_SECONDS * (attempt + 1))
             buffer.flush()
             ctx.record_call(call)
             files = {"App.tsx": extract_code(text)}
@@ -342,6 +397,7 @@ def build_graph(ctx: RunContext):  # noqa: C901 - nodes are small closures over 
                 {**files, **ds.mounted_files} if ds else files,
                 ctx.viewport,
                 theme_css=ds.theme_css if ds else None,
+                a11y=True,
             )
             if result.screenshot_png_b64:
                 save_iteration_file(n, "render.png", base64.b64decode(result.screenshot_png_b64))
@@ -356,6 +412,7 @@ def build_graph(ctx: RunContext):  # noqa: C901 - nodes are small closures over 
                     "build_errors": [e.model_dump() for e in result.build_errors],
                     "console_errors": result.console_errors,
                     "timings": result.timings,
+                    "a11y": result.a11y.model_dump() if result.a11y else None,
                 },
             )
             errors = [
@@ -368,6 +425,7 @@ def build_graph(ctx: RunContext):  # noqa: C901 - nodes are small closures over 
             "has_screenshot": result.screenshot_png_b64 is not None,
             "render_errors": errors,
             "build_failed": bool(result.build_errors),
+            "a11y": result.a11y.model_dump() if result.a11y else None,
             "outcome": "broken",  # replaced by evaluate when there is a screenshot to score
         }
 
@@ -385,13 +443,13 @@ def build_graph(ctx: RunContext):  # noqa: C901 - nodes are small closures over 
                     code=code,
                 ),
                 schema=CodeEdits,
-                effort=EFFORT["repair"],
+                effort=effort["repair"],
             )
             ctx.record_call(call)
             result = apply_edits(code, edits.edits)
             if not result.applied:
                 info["summary"] = "no edit could be applied"
-                return {"repairs": MAX_REPAIRS}  # give up on this iteration
+                return {"repairs": max_repairs}  # give up on this iteration
             files = {**state["files"], "App.tsx": result.code}
             emit_files(files, n)
             info["summary"] = f"{len(result.applied)} edit(s)"
@@ -425,7 +483,7 @@ def build_graph(ctx: RunContext):  # noqa: C901 - nodes are small closures over 
                 ),
                 schema=Critique,
                 images=[original, LLMImage(media_type="image/png", data=llm_copy(render_png))],
-                effort=EFFORT["critique"],
+                effort=effort["critique"],
             )
             ctx.record_call(call)
             similarity = max(0.0, min(1.0, critique.similarity))
@@ -433,6 +491,10 @@ def build_graph(ctx: RunContext):  # noqa: C901 - nodes are small closures over 
                 ssim=diff.ssim, pixel_score=diff.pixel_score, critique=similarity
             )
             issues = [i.model_dump() for i in critique.issues[:MAX_CRITIQUE_ISSUES]]
+            if not issues and score.score < ctx.limits.target_score:
+                # A lenient critique leaves the loop nothing to fix; the pixel diff still knows
+                # where the render differs (found by the benchmark, PROGRESS.md Phase 7).
+                issues = _diff_issues(diff.regions, w, h)
             usage = color_usage(state["files"].get("App.tsx", ""), ds_tokens) if ds else None
             details = {
                 **score.model_dump(),
@@ -443,6 +505,7 @@ def build_graph(ctx: RunContext):  # noqa: C901 - nodes are small closures over 
                 "size_mismatch": diff.size_mismatch,
                 "render_errors": state.get("render_errors", []),
                 "token_usage": usage,
+                "a11y": state.get("a11y"),
             }
             store.save_json(run_id, iteration_path(n, "score.json"), details)
             store.save_json(run_id, "score.json", details)
@@ -619,7 +682,7 @@ def build_graph(ctx: RunContext):  # noqa: C901 - nodes are small closures over 
                 system=prompts.system_prompt(),
                 prompt=prompts.render(
                     "patch",
-                    PROMPT_VERSION["patch"],
+                    versions["patch"],
                     width=ctx.viewport.width,
                     height=ctx.viewport.height,
                     issues=_issue_lines(issues),
@@ -636,7 +699,7 @@ def build_graph(ctx: RunContext):  # noqa: C901 - nodes are small closures over 
                 ),
                 schema=CodeEdits,
                 images=images,
-                effort=EFFORT["patch"],
+                effort=effort["patch"],
             )
             ctx.record_call(call)
             result = apply_edits(code, edits.edits)
@@ -712,7 +775,7 @@ def build_graph(ctx: RunContext):  # noqa: C901 - nodes are small closures over 
     # --- routing --------------------------------------------------------------------------
 
     def after_render(state: AgentState) -> str:
-        if not state.get("render_ok") and state.get("repairs", 0) < MAX_REPAIRS:
+        if not state.get("render_ok") and state.get("repairs", 0) < max_repairs:
             return "repair"
         return "evaluate" if state.get("has_screenshot") else "decide"
 

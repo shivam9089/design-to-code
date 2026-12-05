@@ -1,0 +1,24 @@
+{
+  "slug": "landing-saas",
+  "title": "SaaS landing page",
+  "description": "Retrieval pulls shadcn/ui component docs and lucide icons into the prompt; 93% on the first try.",
+  "category": "landing",
+  "source_run_id": "27fb4d0406054f268088ce5c8f65621c",
+  "provider": "gemini",
+  "model": "gemini-3.5-flash-lite",
+  "viewport": {
+    "width": 1280,
+    "height": 800
+  },
+  "original_size": [
+    1280,
+    800
+  ],
+  "recorded_at": "2026-12-04T19:32:17.968930Z",
+  "first_score": 0.9295,
+  "score": 0.9295,
+  "iterations": 1,
+  "duration_ms": 205988,
+  "list_cost_usd": 0.0237,
+  "events": 53
+}

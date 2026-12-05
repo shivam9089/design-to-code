@@ -30,6 +30,9 @@ class LLMCall(BaseModel):
     model: str
     usage: Usage
     cost_usd: float | None  # None when the model has no known price
+    # What the call costs at the paid list price. Equals cost_usd, except on free tiers
+    # (cost $0), where it shows what the same work would cost on a paid plan.
+    list_cost_usd: float | None = None
     latency_ms: int
     stop_reason: str | None
     request_id: str | None = None
@@ -101,4 +104,9 @@ class LLMProvider(Protocol):
         on_text: OnText | None = None,
     ) -> tuple[str, LLMCall]:
         """Streams text chunks to `on_text` and returns the full text."""
+        ...
+
+    async def check_key(self) -> None:
+        """A cheap call (no tokens) that fails with LLMAuthError for a bad key or a model the
+        key can't use, before a run starts on a visitor's key (BYOK)."""
         ...

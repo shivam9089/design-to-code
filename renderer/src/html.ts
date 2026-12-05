@@ -39,6 +39,7 @@ export function buildHtml(bundleJs: string, themeCss = ""): string {
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Generated UI</title>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:;" />
 <script>${inlineScript(TAILWIND_BROWSER_JS)}</script>
 <style type="text/tailwindcss">${THEME_CSS.replace(/<\/style/gi, "<\\/style")}

@@ -1,0 +1,28 @@
+# The headline ablation (PLAN.md §13): what each part of the agent adds.
+#   python -m app.evals.run --config ../data/benchmark/configs/ablation.yaml
+name: ablation
+description: >-
+  Cumulative ablation. one_shot = analyze + generate + one score, no repairs, no knowledge.
+  Then add the self-correction loop, then retrieval (component docs, icons, design system),
+  then few-shot examples from saved runs.
+benchmark: benchmark.yaml
+baseline: one_shot
+max_total_cost_usd: 15
+variants:
+  - name: one_shot
+    label: One-shot (no loop, no RAG)
+    max_iterations: 1
+    max_repairs: 0
+    rag: false
+    examples: false
+    design_system: false
+  - name: loop
+    label: + self-correction loop
+    rag: false
+    examples: false
+    design_system: false
+  - name: loop_rag
+    label: + RAG (docs, icons, design system)
+    examples: false
+  - name: full
+    label: + few-shot examples (full agent)

@@ -1,3 +1,4 @@
+import asyncio
 from types import SimpleNamespace
 
 import httpx
@@ -6,12 +7,13 @@ from google.genai import _interactions_errors as interactions_errors
 from google.genai._gaos.errors import GenAiError
 from pydantic import SecretStr
 
-from app.agent.schemas import LayoutAnalysis
+from app.agent.schemas import Critique, LayoutAnalysis
 from app.core.config import Settings
 from app.llm import gemini_provider
 from app.llm.base import (
     LLMError,
     LLMImage,
+    LLMOutputError,
     LLMRateLimitError,
     LLMTruncatedError,
     LLMUnavailableError,
@@ -235,9 +237,15 @@ async def test_no_fallback_once_output_has_streamed():
     provider = GeminiProvider(
         "gemini-3.8-flash", fallback_models=["gemini-3.5-flash-lite"], client=client
     )
+    seen: list[str] = []
+
+    async def listener(text: str) -> None:
+        seen.append(text)
+
     with pytest.raises(LLMUnavailableError, match="busy"):
-        await provider.stream_text(step="generate", system="s", prompt="p")
+        await provider.stream_text(step="generate", system="s", prompt="p", on_text=listener)
     assert client.models == ["gemini-3.8-flash"]  # retrying would duplicate streamed text
+    assert seen == ["partial "]
 
 
 async def test_all_models_unavailable_raises_clear_error():
@@ -324,3 +332,62 @@ async def test_waits_and_retries_when_every_model_is_busy():
     assert text == "after the spike"
     # The retry starts again from the main model, even though it is cooling down.
     assert client.models == ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.8-flash"]
+
+
+async def test_structured_calls_retry_even_after_partial_output():
+    # Partial JSON never reached anyone, so a busy error mid-stream can fall back / retry.
+    client = PerModelClient(fail={"gemini-3.8-flash": overloaded()}, stream_before_failing=True)
+    provider = GeminiProvider(
+        "gemini-3.8-flash", fallback_models=["gemini-3.5-flash-lite"], client=client
+    )
+    with pytest.raises(LLMOutputError):  # the fake's "partial " text is not valid JSON
+        await provider.generate_structured(step="analyze", system="s", prompt="p", schema=Critique)
+    assert client.models == ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
+
+
+class StallingStream:
+    """Sends the given events, then goes silent forever (a dropped connection)."""
+
+    def __init__(self, events):
+        self._events = events
+
+    def __aiter__(self):
+        async def gen():
+            for e in self._events:
+                yield e
+            await asyncio.Event().wait()
+
+        return gen()
+
+
+async def test_silent_stream_times_out_and_falls_back():
+    streams = [StallingStream([delta("partial ")]), FakeStream([delta("ok"), completed()])]
+    models: list[str] = []
+
+    async def create(**kwargs):
+        models.append(kwargs["model"])
+        return streams.pop(0)
+
+    client = SimpleNamespace(aio=SimpleNamespace(interactions=SimpleNamespace(create=create)))
+    provider = GeminiProvider(
+        "gemini-3.8-flash",
+        fallback_models=["gemini-3.5-flash-lite"],
+        client=client,
+        idle_timeout=0.05,
+    )
+    # No listener, so the partial text reached nobody and the call can move to the next model.
+    text, call = await provider.stream_text(step="analyze", system="s", prompt="p")
+    assert text == "ok"
+    assert call.model == "gemini-3.5-flash-lite"
+    assert models == ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
+
+
+async def test_silent_stream_raises_unavailable():
+    client = SimpleNamespace(aio=SimpleNamespace(interactions=SimpleNamespace(create=_stalled)))
+    provider = GeminiProvider("gemini-3.8-flash", client=client, idle_timeout=0.05, busy_retries=0)
+    with pytest.raises(LLMUnavailableError, match="stopped responding"):
+        await provider.stream_text(step="analyze", system="s", prompt="p")
+
+
+async def _stalled(**_):
+    return StallingStream([])

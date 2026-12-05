@@ -1,0 +1,24 @@
+{
+  "slug": "pricing",
+  "title": "Pricing page",
+  "description": "Three tiers with a highlighted plan; the loop patches spacing and badges over three iterations.",
+  "category": "pricing",
+  "source_run_id": "972f0ea4a4e247289e5f97b353f01c53",
+  "provider": "gemini",
+  "model": "gemini-3.5-flash-lite",
+  "viewport": {
+    "width": 1280,
+    "height": 800
+  },
+  "original_size": [
+    1280,
+    800
+  ],
+  "recorded_at": "2026-12-04T19:42:38.809315Z",
+  "first_score": 0.8488,
+  "score": 0.8565,
+  "iterations": 3,
+  "duration_ms": 160299,
+  "list_cost_usd": 0.0406,
+  "events": 91
+}

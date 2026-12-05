@@ -1,0 +1,12 @@
+# Prompt versions: the v1 plain-Tailwind prompts vs the current ones, both with the full agent.
+name: prompts
+description: First prompt versions (v1) against the current ones (analyze v3, generate/patch v4).
+benchmark: benchmark.yaml
+baseline: current
+max_total_cost_usd: 10
+variants:
+  - name: v1
+    label: Prompts v1
+    prompts: {analyze: 1, generate: 1, patch: 1}
+  - name: current
+    label: Current prompts

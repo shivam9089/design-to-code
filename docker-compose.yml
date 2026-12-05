@@ -39,6 +39,9 @@ services:
       RENDERER_URL: http://renderer:4001
       CORS_ORIGINS: http://localhost:5173
       DATA_DIR: /data
+      # Langfuse (infra/langfuse) runs on the host; used only when LANGFUSE_* keys are in .env.
+      LANGFUSE_HOST: ${LANGFUSE_DOCKER_HOST:-http://host.docker.internal:3000}
+      LANGFUSE_PUBLIC_URL: http://localhost:3000
     volumes:
       - ./data:/data
     ports:

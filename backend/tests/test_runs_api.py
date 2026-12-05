@@ -7,6 +7,7 @@ from pydantic import SecretStr
 
 from app.api.deps import get_provider_factory
 from app.core.config import Settings, get_settings
+from app.demo.recordings import RecordingStore
 from app.llm.base import LLMRefusalError
 from app.main import create_app
 from app.runs.events import EventBus
@@ -32,6 +33,7 @@ def build_app(settings: Settings, provider: FakeProvider, renderer: FakeRenderer
     app.state.bus = EventBus(app.state.store)
     app.state.renderer = renderer
     app.state.tasks = set()
+    app.state.recordings = RecordingStore(settings.recordings_dir)
     app.dependency_overrides[get_settings] = lambda: settings
     app.dependency_overrides[get_provider_factory] = lambda: lambda _s: provider
     return app

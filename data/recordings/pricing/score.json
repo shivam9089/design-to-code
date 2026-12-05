@@ -1,0 +1,117 @@
+{
+  "score": 0.8565,
+  "pixel_score": 0.8695,
+  "ssim": 0.7266,
+  "critique_score": 0.98,
+  "weights": {
+    "ssim": 0.4,
+    "pixel": 0.2,
+    "critique": 0.4
+  },
+  "iteration": 1,
+  "summary": "The rendered page is extremely close to the original, with only minor differences in vertical spacing/padding inside the pricing cards or card heights.",
+  "issues": [
+    {
+      "title": "Pricing card height and spacing",
+      "category": "spacing",
+      "severity": "low",
+      "region": {
+        "x": 0.06,
+        "y": 0.3,
+        "width": 0.88,
+        "height": 0.55
+      },
+      "observed": "The rendered pricing cards are slightly shorter or have less internal vertical padding.",
+      "expected": "Pricing cards should match the taller height and vertical spacing of the original.",
+      "fix": "Increase vertical padding on the cards, e.g. py-10 instead of py-8."
+    }
+  ],
+  "regions": [
+    {
+      "x": 400,
+      "y": 480,
+      "width": 400,
+      "height": 240,
+      "pixel_mismatch": 0.519,
+      "ssim": 0.345,
+      "severity": "high"
+    },
+    {
+      "x": 80,
+      "y": 400,
+      "width": 320,
+      "height": 320,
+      "pixel_mismatch": 0.2485,
+      "ssim": 0.498,
+      "severity": "high"
+    },
+    {
+      "x": 880,
+      "y": 400,
+      "width": 320,
+      "height": 320,
+      "pixel_mismatch": 0.2882,
+      "ssim": 0.4305,
+      "severity": "high"
+    },
+    {
+      "x": 400,
+      "y": 160,
+      "width": 240,
+      "height": 320,
+      "pixel_mismatch": 0.1689,
+      "ssim": 0.5051,
+      "severity": "medium"
+    },
+    {
+      "x": 640,
+      "y": 160,
+      "width": 400,
+      "height": 240,
+      "pixel_mismatch": 0.1618,
+      "ssim": 0.5274,
+      "severity": "medium"
+    },
+    {
+      "x": 800,
+      "y": 400,
+      "width": 80,
+      "height": 320,
+      "pixel_mismatch": 0.373,
+      "ssim": 0.4813,
+      "severity": "high"
+    },
+    {
+      "x": 480,
+      "y": 80,
+      "width": 400,
+      "height": 80,
+      "pixel_mismatch": 0.0984,
+      "ssim": 0.5788,
+      "severity": "medium"
+    },
+    {
+      "x": 80,
+      "y": 240,
+      "width": 160,
+      "height": 160,
+      "pixel_mismatch": 0.0769,
+      "ssim": 0.5751,
+      "severity": "medium"
+    }
+  ],
+  "size_mismatch": null,
+  "render_errors": [],
+  "token_usage": null,
+  "a11y": {
+    "violations": [
+      {
+        "id": "document-title",
+        "impact": "serious",
+        "help": "Documents must have <title> element to aid in navigation",
+        "nodes": 1
+      }
+    ],
+    "error": null
+  }
+}

@@ -1,0 +1,137 @@
+{
+  "score": 0.9295,
+  "pixel_score": 0.9591,
+  "ssim": 0.8643,
+  "critique_score": 0.98,
+  "weights": {
+    "ssim": 0.4,
+    "pixel": 0.2,
+    "critique": 0.4
+  },
+  "iteration": 0,
+  "summary": "The render is nearly identical to the original design, with extremely subtle differences in spacing and card styling.",
+  "issues": [
+    {
+      "title": "Card border and shadow styling",
+      "category": "color",
+      "severity": "low",
+      "region": {
+        "x": 0.06,
+        "y": 0.62,
+        "width": 0.28,
+        "height": 0.23
+      },
+      "observed": "The card borders and shadows in the render are slightly lighter or less defined than the original.",
+      "expected": "Sharper or slightly darker border definition matching the original design.",
+      "fix": "use border-slate-200/80 shadow-sm on the feature cards"
+    },
+    {
+      "title": "Button gap and arrow spacing",
+      "category": "spacing",
+      "severity": "low",
+      "region": {
+        "x": 0.36,
+        "y": 0.49,
+        "width": 0.28,
+        "height": 0.08
+      },
+      "observed": "The gap between the primary and secondary CTA buttons is slightly off by a few pixels.",
+      "expected": "Exact spacing between buttons as seen in the original.",
+      "fix": "adjust space-x-4 to match the exact margin between buttons"
+    }
+  ],
+  "regions": [
+    {
+      "x": 480,
+      "y": 160,
+      "width": 400,
+      "height": 320,
+      "pixel_mismatch": 0.1983,
+      "ssim": 0.4485,
+      "severity": "high"
+    },
+    {
+      "x": 320,
+      "y": 160,
+      "width": 160,
+      "height": 240,
+      "pixel_mismatch": 0.1352,
+      "ssim": 0.5632,
+      "severity": "medium"
+    },
+    {
+      "x": 80,
+      "y": 560,
+      "width": 320,
+      "height": 80,
+      "pixel_mismatch": 0.085,
+      "ssim": 0.705,
+      "severity": "low"
+    },
+    {
+      "x": 480,
+      "y": 560,
+      "width": 240,
+      "height": 80,
+      "pixel_mismatch": 0.111,
+      "ssim": 0.6488,
+      "severity": "medium"
+    },
+    {
+      "x": 1040,
+      "y": 0,
+      "width": 240,
+      "height": 80,
+      "pixel_mismatch": 0.1172,
+      "ssim": 0.6568,
+      "severity": "medium"
+    },
+    {
+      "x": 800,
+      "y": 560,
+      "width": 320,
+      "height": 80,
+      "pixel_mismatch": 0.0814,
+      "ssim": 0.7808,
+      "severity": "low"
+    },
+    {
+      "x": 880,
+      "y": 240,
+      "width": 80,
+      "height": 160,
+      "pixel_mismatch": 0.0752,
+      "ssim": 0.6691,
+      "severity": "medium"
+    },
+    {
+      "x": 400,
+      "y": 0,
+      "width": 240,
+      "height": 80,
+      "pixel_mismatch": 0.0487,
+      "ssim": 0.8073,
+      "severity": "low"
+    }
+  ],
+  "size_mismatch": null,
+  "render_errors": [],
+  "token_usage": null,
+  "a11y": {
+    "violations": [
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "help": "Elements must meet minimum color contrast ratio thresholds",
+        "nodes": 5
+      },
+      {
+        "id": "document-title",
+        "impact": "serious",
+        "help": "Documents must have <title> element to aid in navigation",
+        "nodes": 1
+      }
+    ],
+    "error": null
+  }
+}

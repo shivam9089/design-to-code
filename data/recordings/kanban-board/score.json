@@ -1,0 +1,102 @@
+{
+  "score": 0.946,
+  "pixel_score": 0.9767,
+  "ssim": 0.8766,
+  "critique_score": 1.0,
+  "weights": {
+    "ssim": 0.4,
+    "pixel": 0.2,
+    "critique": 0.4
+  },
+  "iteration": 0,
+  "summary": "The rendered implementation matches the original design perfectly with no visible differences.",
+  "issues": [],
+  "regions": [
+    {
+      "x": 880,
+      "y": 160,
+      "width": 240,
+      "height": 400,
+      "pixel_mismatch": 0.0985,
+      "ssim": 0.5882,
+      "severity": "medium"
+    },
+    {
+      "x": 0,
+      "y": 320,
+      "width": 320,
+      "height": 240,
+      "pixel_mismatch": 0.0561,
+      "ssim": 0.6558,
+      "severity": "medium"
+    },
+    {
+      "x": 480,
+      "y": 160,
+      "width": 160,
+      "height": 320,
+      "pixel_mismatch": 0.102,
+      "ssim": 0.6432,
+      "severity": "medium"
+    },
+    {
+      "x": 80,
+      "y": 0,
+      "width": 160,
+      "height": 320,
+      "pixel_mismatch": 0.0679,
+      "ssim": 0.769,
+      "severity": "low"
+    },
+    {
+      "x": 320,
+      "y": 400,
+      "width": 80,
+      "height": 160,
+      "pixel_mismatch": 0.0711,
+      "ssim": 0.745,
+      "severity": "low"
+    },
+    {
+      "x": 480,
+      "y": 80,
+      "width": 80,
+      "height": 80,
+      "pixel_mismatch": 0.0797,
+      "ssim": 0.6132,
+      "severity": "medium"
+    },
+    {
+      "x": 1040,
+      "y": 0,
+      "width": 80,
+      "height": 80,
+      "pixel_mismatch": 0.1398,
+      "ssim": 0.765,
+      "severity": "low"
+    },
+    {
+      "x": 880,
+      "y": 80,
+      "width": 80,
+      "height": 80,
+      "pixel_mismatch": 0.0508,
+      "ssim": 0.6761,
+      "severity": "low"
+    }
+  ],
+  "size_mismatch": null,
+  "render_errors": [],
+  "token_usage": null,
+  "a11y": {
+    "violations": [
+      {
+        "id": "document-title",
+        "impact": "serious",
+        "help": "Documents must have <title> element to aid in navigation",
+        "nodes": 1
+      }
+    ],
+    "error": null
+  }
+}

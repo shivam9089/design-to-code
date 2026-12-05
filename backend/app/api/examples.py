@@ -43,6 +43,11 @@ async def save_example(
         record = store.load_record(run_id)
     except RunNotFoundError:
         raise HTTPException(status_code=404, detail="Run not found.") from None
+    if record.byok or record.replay_of:
+        raise HTTPException(
+            status_code=403,
+            detail="Runs on a visitor's key and replays aren't saved as examples.",
+        )
     if record.status in ("running", "awaiting_user"):
         raise HTTPException(status_code=409, detail="The run is not finished.")
     files = store.load_json(run_id, "files.json")

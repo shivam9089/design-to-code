@@ -7,6 +7,8 @@ export function SaveExample() {
   const runId = useRunStore((s) => s.runId)
   const status = useRunStore((s) => s.status)
   const bestScore = useRunStore((s) => s.bestScore)
+  const replay = useRunStore((s) => s.replay)
+  const byok = useRunStore((s) => s.byok)
   const queryClient = useQueryClient()
   const finished = runId !== null && status !== 'running' && status !== 'idle' && status !== 'awaiting_user' && bestScore !== null
 
@@ -22,7 +24,8 @@ export function SaveExample() {
       void queryClient.invalidateQueries({ queryKey: ['examples'] })
     },
   })
-  if (!finished) return null
+  // Replays aren't runs of this server, and visitors' designs never become examples.
+  if (!finished || replay || byok) return null
 
   const saved = snapshot.data?.saved_as_example
   return (

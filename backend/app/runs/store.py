@@ -114,6 +114,12 @@ class RunStore:
         with (self.run_dir(run_id) / name).open("a", encoding="utf-8") as f:
             f.write(line.rstrip("\n") + "\n")
 
+    def load_jsonl(self, run_id: str, name: str) -> list[dict[str, Any]]:
+        path = self.run_dir(run_id) / name
+        if not path.exists():
+            return []
+        return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+
     def load_events(self, run_id: str) -> list[RunEvent]:
         path = self.run_dir(run_id) / "events.jsonl"
         if not path.exists():

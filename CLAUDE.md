@@ -23,6 +23,11 @@ A screenshot → React/Tailwind code agent. Python (FastAPI + LangGraph) backend
 - In Docker: `docker compose exec backend python -m app.rag.ingest`
 - Design systems: upload in the app (Library) or `curl -X POST localhost:8000/api/design-systems/samples/acme`; format in `data/design-systems/README.md`
 - Open a past run in the UI: `http://localhost:5173/#run/<run_id>`
+- Evals: `make eval-smoke` / `make eval-ablation` (or `cd backend && uv run python -m app.evals.run --config ../data/benchmark/configs/<name>.yaml [--samples a,b] [--variants x] [--resume <eval_id> --retry-failed] [--dry-run]`); results in `data/evals/<eval_id>/report.md` and the app's Evals page (`#evals`). `EVAL_ENV` in the Makefile pins one Gemini model without fallbacks.
+- Benchmark screenshots: `data/benchmark/designs/*.tsx` → `cd renderer && npm run snapshot -- ../data/benchmark/designs/<id>.tsx 1280 800 ../data/benchmark/<id>.png`
+- Demo recordings: `cd backend && uv run python -m app.demo.record <run_id> --slug <slug> --title "…" [--description …] [--overwrite]` (sample/public designs only; committed in `data/recordings/`) · `--list`
+- Public demo setup (replays + BYOK, no server key): `make demo-up` (`docker-compose.demo.yml`); back to normal: `docker compose up -d backend`
+- Langfuse (self-hosted traces): `make langfuse-up` → http://localhost:3000 (login in `infra/langfuse/.env`); the backend traces when `LANGFUSE_PUBLIC_KEY`/`LANGFUSE_SECRET_KEY` are in `.env`
 
 ## Where things are
 - Diff and regions: `renderer/src/diff.ts`; combined score: `backend/app/agent/scoring.py`
@@ -34,6 +39,9 @@ A screenshot → React/Tailwind code agent. Python (FastAPI + LangGraph) backend
 - Vendored UI for generated code: `renderer/ui/` (shadcn/ui components, `theme.css` hand-written); import policy in `renderer/src/policy.ts` + `bundle.ts`
 - Claude adapter: `backend/app/llm/anthropic_provider.py`; prices: `backend/app/llm/pricing.py`
 - Run data on disk: `data/runs/<run_id>/` (images, `analysis.json`, `files.json`, `events.jsonl`, `llm_calls.jsonl`, `iterations/<n>/`), gitignored
+- Evals: `backend/app/evals/` (`benchmark.py` YAML benchmark + configs/variants, `runner.py` sample × variant runs + `EvalStore`, `metrics.py` per-run metrics from the run folder, `report.py` summary/paired deltas/Markdown, `run.py` CLI); API `app/api/evals.py` (`/evals`, `/costs`); UI `frontend/src/features/evals/`; data `data/benchmark/` (benchmark.yaml, configs/, designs/)
+- Observability: `backend/app/observability/tracing.py` (Langfuse: trace id = run id, span per step, generation per LLM call via `TracingProvider`, scores); spend: `app/runs/costs.py` (daily cap `MAX_DAILY_COST_USD`, `list_cost_usd` = paid list price even on free tiers); accessibility: axe-core in `renderer/src/screenshot.ts` (`a11y: true` on /render)
+- Demo + BYOK: `backend/app/demo/` (`recordings.py` record/serve, `replay.py` re-publishes recorded events with timing, `record.py` CLI); API `app/api/demo.py` (`/demo`, `/recordings`, `/recordings/{slug}/replay`); BYOK + limits in `app/api/runs.py` (`X-Provider-Key`), `app/llm/registry.py` (`BYOK_MODELS`), `app/core/ratelimit.py`, `app/core/redact.py` (log filter); UI `frontend/src/features/demo/`
 - Backend tests use fakes from `backend/tests/fakes.py`; they never call the real API
 
 ## Rules
@@ -43,7 +51,9 @@ A screenshot → React/Tailwind code agent. Python (FastAPI + LangGraph) backend
   - Opus 5.5: omit `thinking` (always on); set `output_config.effort` explicitly (default is `medium`).
   - No forced `tool_choice` (`any`/`tool`); use structured outputs instead.
   - No assistant prefill.
-- Never log, store or trace visitor API keys (BYOK).
+- Never log, store or trace visitor API keys (BYOK): the key lives only in the run task's provider object; a paused BYOK run resumes only when the key is sent again; BYOK runs never use or become few-shot examples and are traced without content. Langfuse gets prompt/output text only with `LANGFUSE_CAPTURE_CONTENT=true`, never images.
+- Recordings are public: record only sample/public designs; `recordings.py` strips eval tags, trace links, LLM call logs and HITL pauses.
+- Benchmark runs (`RunRecord.eval` set) belong to the eval CLI: restart recovery skips them; a resumed eval closes its own interrupted runs.
 - Generated code only runs in the render service or a sandboxed iframe (no `allow-same-origin`).
 - Generated code may import only: react, `@/components/ui/<vendored>`, `@/lib/utils`, `lucide-react`, and its own relative files (including design-system components mounted at `./ds/`).
 - Design-system tokens end up as CSS in the sandbox: validate every value (`tokens.py`); the renderer re-checks `theme_css`.

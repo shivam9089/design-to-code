@@ -92,6 +92,22 @@ class AnthropicProvider:
             "fallbacks": "default",
         }
 
+    async def check_key(self) -> None:
+        try:
+            await self._client.models.retrieve(self.model, timeout=15)
+        except anthropic.AuthenticationError as e:
+            raise LLMAuthError("The Anthropic API key was rejected.") from e
+        except anthropic.PermissionDeniedError as e:
+            raise LLMAuthError(f"This key can't use {self.model}.") from e
+        except anthropic.NotFoundError as e:
+            raise LLMAuthError(f"{self.model} isn't available to this key.") from e
+        except anthropic.RateLimitError as e:
+            raise LLMRateLimitError("This key is rate limited right now. Try again shortly.") from e
+        except anthropic.APIStatusError as e:
+            raise LLMError(f"Anthropic API error {e.status_code} while checking the key.") from e
+        except anthropic.APIConnectionError as e:
+            raise LLMError("Could not reach the Anthropic API.") from e
+
     async def _run(
         self, step: str, request: dict[str, Any], on_text: OnText | None = None
     ) -> tuple[str, LLMCall]:
@@ -126,6 +142,7 @@ class AnthropicProvider:
             model=message.model,  # may differ from the request if a fallback model answered
             usage=usage,
             cost_usd=cost_usd(message.model, usage),
+            list_cost_usd=cost_usd(message.model, usage),
             latency_ms=int((time.perf_counter() - started) * 1000),
             stop_reason=message.stop_reason,
             request_id=getattr(message, "_request_id", None),

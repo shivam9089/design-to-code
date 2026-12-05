@@ -1,0 +1,136 @@
+{
+  "score": 0.9198,
+  "pixel_score": 0.98,
+  "ssim": 0.8296,
+  "critique_score": 0.98,
+  "weights": {
+    "ssim": 0.4,
+    "pixel": 0.2,
+    "critique": 0.4
+  },
+  "iteration": 0,
+  "summary": "The render is extremely close to the original design, with the only noticeable difference being the sidebar logo icon styling.",
+  "issues": [
+    {
+      "title": "Sidebar logo icon style",
+      "category": "color",
+      "severity": "medium",
+      "region": {
+        "x": 0.016,
+        "y": 0.02,
+        "width": 0.03,
+        "height": 0.04
+      },
+      "observed": "Render shows an outline teal rounded square.",
+      "expected": "Original shows a solid teal rounded square.",
+      "fix": "Replace border/outline with bg-teal-600 on the logo icon element."
+    }
+  ],
+  "regions": [
+    {
+      "x": 240,
+      "y": 240,
+      "width": 320,
+      "height": 400,
+      "pixel_mismatch": 0.0266,
+      "ssim": 0.6457,
+      "severity": "low"
+    },
+    {
+      "x": 240,
+      "y": 0,
+      "width": 320,
+      "height": 240,
+      "pixel_mismatch": 0.0665,
+      "ssim": 0.5405,
+      "severity": "medium"
+    },
+    {
+      "x": 960,
+      "y": 0,
+      "width": 320,
+      "height": 240,
+      "pixel_mismatch": 0.1333,
+      "ssim": 0.6468,
+      "severity": "medium"
+    },
+    {
+      "x": 960,
+      "y": 240,
+      "width": 240,
+      "height": 400,
+      "pixel_mismatch": 0.0464,
+      "ssim": 0.653,
+      "severity": "low"
+    },
+    {
+      "x": 640,
+      "y": 240,
+      "width": 240,
+      "height": 400,
+      "pixel_mismatch": 0.0304,
+      "ssim": 0.6072,
+      "severity": "medium"
+    },
+    {
+      "x": 0,
+      "y": 0,
+      "width": 160,
+      "height": 240,
+      "pixel_mismatch": 0.0505,
+      "ssim": 0.5826,
+      "severity": "medium"
+    },
+    {
+      "x": 880,
+      "y": 320,
+      "width": 80,
+      "height": 320,
+      "pixel_mismatch": 0.0182,
+      "ssim": 0.6745,
+      "severity": "low"
+    },
+    {
+      "x": 640,
+      "y": 80,
+      "width": 80,
+      "height": 160,
+      "pixel_mismatch": 0.0578,
+      "ssim": 0.5236,
+      "severity": "medium"
+    }
+  ],
+  "size_mismatch": null,
+  "render_errors": [],
+  "token_usage": {
+    "token": 52,
+    "theme": 0,
+    "arbitrary": 5,
+    "palette": 3,
+    "total": 60,
+    "adherence": 0.867,
+    "off_system": [
+      "white",
+      "[#10b981]",
+      "[#fef3c7]",
+      "[#d97706]"
+    ]
+  },
+  "a11y": {
+    "violations": [
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "help": "Elements must meet minimum color contrast ratio thresholds",
+        "nodes": 5
+      },
+      {
+        "id": "document-title",
+        "impact": "serious",
+        "help": "Documents must have <title> element to aid in navigation",
+        "nodes": 1
+      }
+    ],
+    "error": null
+  }
+}

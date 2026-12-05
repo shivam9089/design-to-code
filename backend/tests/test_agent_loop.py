@@ -250,3 +250,28 @@ async def test_without_a_knowledge_base_generation_uses_plain_tailwind(settings)
     prompt = provider.prompts["generate"][0]
     assert "<docs>" not in prompt
     assert 'only from "react"' in prompt and "@/components/ui" not in prompt
+
+
+async def test_diff_regions_become_issues_when_the_critique_finds_none(settings):  # noqa: F811
+    # The critique calls the render near-perfect with no issues, but pixels still differ.
+    provider = FakeProvider(critiques=[critique(0.99, n_issues=0), 0.95])
+    app, run_id, events = await run(
+        settings, provider, FakeRenderer(scores=[(0.6, 0.7), (0.95, 0.99)])
+    )
+    first = of(events, "scored")[0]
+    assert [i["source"] for i in first["issues"]] == ["diff"]
+    assert first["issues"][0]["severity"] == "high"
+    assert "patch" in provider.calls  # the loop went on instead of "No issues left to try."
+    assert "Region at x=0.00 y=0.00" in provider.prompts["patch"][0]
+
+
+async def test_generation_restarts_when_the_provider_fails_mid_stream(settings, monkeypatch):  # noqa: F811
+    from app.agent import graph
+    from app.llm.base import LLMUnavailableError
+
+    monkeypatch.setattr(graph, "GENERATE_RETRY_DELAY_SECONDS", 0)
+    provider = FakeProvider(critiques=[0.95], errors={"generate": (1, LLMUnavailableError("busy"))})
+    app, run_id, events = await run(settings, provider, FakeRenderer(scores=[(0.95, 0.99)]))
+    assert provider.calls.count("generate") == 2
+    assert {"text": "", "reset": True} in of(events, "code_delta")
+    assert app.state.store.load_record(run_id).status == "succeeded"

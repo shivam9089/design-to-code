@@ -57,6 +57,12 @@ class RunRecord(BaseModel):
     original_size: tuple[int, int]
     design_system_id: str | None = None
     interactive: bool = False  # asks clarifying questions and waits for review at the end
+    # Benchmark runs: {"eval_id", "sample", "variant"} (app/evals). Empty for normal runs.
+    eval: dict[str, str] | None = None
+    # Ran on a visitor's own key (BYOK). The key itself is never stored anywhere.
+    byok: bool = False
+    # Replay of a recorded run (data/recordings/<slug>/): no LLM calls; assets come from there.
+    replay_of: str | None = None
     pending: dict[str, Any] | None = None  # what the paused run waits for: {kind, ...}
     active_seconds: float = 0.0  # time spent working, excluding time waiting for the user
     created_at: datetime = Field(default_factory=now)

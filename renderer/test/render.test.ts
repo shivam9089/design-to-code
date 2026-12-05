@@ -106,6 +106,28 @@ describe("POST /render", () => {
     expect(body.console_errors.join("\n")).toContain("boom");
   }, 30_000);
 
+  it("runs axe-core on request and reports violations without changing the result", async () => {
+    const files = {
+      "App.tsx": `export default function App() {
+        return <main><img src="data:image/png;base64,iVBORw0KGgo=" /><button></button></main>
+      }`,
+    };
+    const res = await app.inject({
+      method: "POST",
+      url: "/render",
+      payload: { files, viewport: { width: 400, height: 300 }, a11y: true },
+    });
+    const body = res.json() as RenderResponse;
+    expect(body.screenshot_png_b64).not.toBeNull();
+    const ids = body.a11y!.violations.map((v) => v.id);
+    expect(ids).toContain("image-alt");
+    expect(ids).toContain("button-name");
+    expect(body.a11y!.violations.every((v) => v.nodes >= 1)).toBe(true);
+
+    const plain = await render(files);
+    expect(plain.body.a11y).toBeNull(); // off unless asked
+  }, 30_000);
+
   it("rejects invalid viewports", async () => {
     const res = await app.inject({
       method: "POST",

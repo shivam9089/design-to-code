@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { fetchHealth } from './api/health.ts'
+import { EvalsPage } from './features/evals/EvalsPage.tsx'
 import { LibraryPage } from './features/library/LibraryPage.tsx'
 import { Workspace } from './features/run/Workspace.tsx'
 import { StatusPage } from './features/status/StatusPage.tsx'
@@ -50,12 +51,26 @@ export default function App() {
             >
               Library
             </a>
+            <a
+              href="#evals"
+              className={`text-sm ${hash.startsWith('#evals') ? 'font-medium text-indigo-700' : 'text-slate-500 hover:text-slate-700'}`}
+            >
+              Evals
+            </a>
           </nav>
           <HealthBadge />
         </div>
       </header>
       <div className="mx-auto max-w-7xl px-6 py-8">
-        {hash === '#status' ? <StatusPage /> : hash === '#library' ? <LibraryPage /> : <Workspace />}
+        {hash === '#status' ? (
+          <StatusPage />
+        ) : hash === '#library' ? (
+          <LibraryPage />
+        ) : hash === '#evals' || hash.startsWith('#evals/') ? (
+          <EvalsPage evalId={hash.startsWith('#evals/') ? decodeURIComponent(hash.slice(7)) : null} />
+        ) : (
+          <Workspace />
+        )}
       </div>
     </div>
   )

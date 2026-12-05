@@ -1,0 +1,174 @@
+{
+  "summary": "A clean SaaS pricing page for Nimbus with a navigation bar, a central hero section, and three pricing tier cards with the Pro plan highlighted in purple.",
+  "page_type": "pricing page",
+  "background_hex": "#f9fafb",
+  "overall_layout": "Top navigation header, centered hero text with badge and subtitles, followed by a three-column layout of pricing cards centered on the page.",
+  "sections": [
+    {
+      "name": "Navigation Header",
+      "purpose": "Provides brand logo, product navigation links, and authentication action.",
+      "layout": "Flexbox row with logo on the left, centered navigation links, and sign-in button on the right.",
+      "components": [
+        "logo",
+        "navigation links",
+        "outline button"
+      ],
+      "visible_text": [
+        "Nimbus",
+        "Product",
+        "Pricing",
+        "Docs",
+        "Blog",
+        "Sign in"
+      ],
+      "bbox": {
+        "x": 0.05,
+        "y": 0.03,
+        "width": 0.9,
+        "height": 0.06
+      }
+    },
+    {
+      "name": "Hero Section",
+      "purpose": "Introduces the pricing model and value proposition.",
+      "layout": "Centered column stack with small uppercase label, large heading, and subtitle.",
+      "components": [
+        "badge text",
+        "heading",
+        "subtitle"
+      ],
+      "visible_text": [
+        "PRICING",
+        "Simple plans for every stage",
+        "Start free. Upgrade when your team is ready."
+      ],
+      "bbox": {
+        "x": 0.2,
+        "y": 0.13,
+        "width": 0.6,
+        "height": 0.12
+      }
+    },
+    {
+      "name": "Pricing Cards Section",
+      "purpose": "Displays subscription tiers, features, prices, and call-to-action buttons for each plan.",
+      "layout": "Three-column grid with white background cards for Starter and Enterprise, and a vibrant purple highlighted card for the Pro plan.",
+      "components": [
+        "pricing card",
+        "price display",
+        "feature list with checkmarks",
+        "solid button",
+        "highlighted card"
+      ],
+      "visible_text": [
+        "Starter",
+        "For side projects",
+        "$0",
+        "/month",
+        "1 project",
+        "Community support",
+        "1 GB storage",
+        "Start free",
+        "Pro",
+        "For growing teams",
+        "$24",
+        "/month",
+        "Unlimited projects",
+        "Priority support",
+        "100 GB storage",
+        "Custom domains",
+        "Start 14-day trial",
+        "Enterprise",
+        "For large organizations",
+        "Custom",
+        "SSO & SCIM",
+        "Dedicated manager",
+        "Unlimited storage",
+        "Contact sales"
+      ],
+      "bbox": {
+        "x": 0.08,
+        "y": 0.3,
+        "width": 0.84,
+        "height": 0.55
+      }
+    }
+  ],
+  "colors": [
+    {
+      "hex": "#f9fafb",
+      "usage": "Page background"
+    },
+    {
+      "hex": "#ffffff",
+      "usage": "Background for Starter and Enterprise pricing cards, and Pro card CTA button"
+    },
+    {
+      "hex": "#0f172a",
+      "usage": "Main headings, body text, and dark button backgrounds"
+    },
+    {
+      "hex": "#4f39f6",
+      "usage": "Pro card background, logo icon, PRICING heading text, and Pro button text"
+    },
+    {
+      "hex": "#64748b",
+      "usage": "Subtitles, secondary card descriptions, and checkmark icons in light cards"
+    },
+    {
+      "hex": "#e2e8f0",
+      "usage": "Card borders and divider lines"
+    }
+  ],
+  "typography": [
+    {
+      "role": "Hero Heading",
+      "size_px": 44,
+      "weight": 700,
+      "line_height_px": 52,
+      "family_hint": "sans-serif"
+    },
+    {
+      "role": "Hero Subtitle",
+      "size_px": 18,
+      "weight": 400,
+      "line_height_px": 28,
+      "family_hint": "sans-serif"
+    },
+    {
+      "role": "Card Title",
+      "size_px": 20,
+      "weight": 600,
+      "line_height_px": 28,
+      "family_hint": "sans-serif"
+    },
+    {
+      "role": "Price",
+      "size_px": 36,
+      "weight": 700,
+      "line_height_px": 40,
+      "family_hint": "sans-serif"
+    },
+    {
+      "role": "Body / Features",
+      "size_px": 14,
+      "weight": 400,
+      "line_height_px": 20,
+      "family_hint": "sans-serif"
+    },
+    {
+      "role": "Button / Nav Text",
+      "size_px": 14,
+      "weight": 500,
+      "line_height_px": 20,
+      "family_hint": "sans-serif"
+    }
+  ],
+  "spacing_and_shape": "Generous white space with centered alignment. Cards have rounded corners (rounded-2xl) with subtle drop shadows, especially pronounced on the middle Pro card. Buttons are pill-shaped or rounded-xl.",
+  "icons": [
+    "check mark",
+    "square app logo"
+  ],
+  "ambiguities": [],
+  "questions": []
+}

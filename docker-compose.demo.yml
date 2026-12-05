@@ -1,0 +1,12 @@
+# The public demo setup (PLAN.md §16): recorded runs for everyone, live runs only on a visitor's
+# own key. Server keys are blanked so nothing can fall back to them.
+#   docker compose -f docker-compose.yml -f docker-compose.demo.yml up -d --build   (make demo-up)
+services:
+  backend:
+    environment:
+      APP_MODE: replay
+      BYOK_ENABLED: "true"
+      ANTHROPIC_API_KEY: ""
+      GEMINI_API_KEY: ""
+      OPENAI_API_KEY: ""
+      LANGFUSE_CAPTURE_CONTENT: "false"

@@ -1,0 +1,230 @@
+{
+  "summary": "A Kanban board interface titled Sprint 42 featuring three status columns ('To do', 'In progress', 'Done') containing task cards with category tags, titles, point values, and avatar placeholders, with a top navigation bar.",
+  "page_type": "Kanban Board",
+  "background_hex": "#f4f6f8",
+  "overall_layout": "A header bar at the top with a bold title on the left and colored avatar circles and a dark primary action button on the right. Below, a three-column Kanban layout with light grey container backgrounds and white rounded task cards inside.",
+  "sections": [
+    {
+      "name": "Header",
+      "purpose": "Top navigation bar containing the sprint title, user/team avatars, and a create task button.",
+      "layout": "Flexbox row with space between the left title and right action cluster.",
+      "components": [
+        "title",
+        "avatar group",
+        "primary button"
+      ],
+      "visible_text": [
+        "Sprint 42",
+        "+ New task"
+      ],
+      "bbox": {
+        "x": 0.024,
+        "y": 0.038,
+        "width": 0.952,
+        "height": 0.052
+      }
+    },
+    {
+      "name": "To do Column",
+      "purpose": "Displays tasks that are pending or queued to be started.",
+      "layout": "Vertical column containing a column header with counter and a vertical stack of task cards.",
+      "components": [
+        "column header",
+        "task counter badge",
+        "task card",
+        "category tag",
+        "avatar placeholder"
+      ],
+      "visible_text": [
+        "To do",
+        "3",
+        "Marketing",
+        "Audit onboarding emails",
+        "2 pts",
+        "Product",
+        "Draft Q1 roadmap",
+        "5 pts",
+        "Engineering",
+        "Fix flaky login test",
+        "1 pts"
+      ],
+      "bbox": {
+        "x": 0.024,
+        "y": 0.125,
+        "width": 0.302,
+        "height": 0.612
+      }
+    },
+    {
+      "name": "In progress Column",
+      "purpose": "Displays tasks currently being worked on.",
+      "layout": "Vertical column containing a column header with counter and a vertical stack of task cards.",
+      "components": [
+        "column header",
+        "task counter badge",
+        "task card",
+        "category tag",
+        "avatar placeholder"
+      ],
+      "visible_text": [
+        "In progress",
+        "2",
+        "Design",
+        "Pricing page redesign",
+        "3 pts",
+        "Engineering",
+        "Migrate billing to v2 API",
+        "8 pts"
+      ],
+      "bbox": {
+        "x": 0.348,
+        "y": 0.125,
+        "width": 0.302,
+        "height": 0.505
+      }
+    },
+    {
+      "name": "Done Column",
+      "purpose": "Displays completed tasks.",
+      "layout": "Vertical column containing a column header with counter and a vertical stack of task cards.",
+      "components": [
+        "column header",
+        "task counter badge",
+        "task card",
+        "category tag",
+        "avatar placeholder"
+      ],
+      "visible_text": [
+        "Done",
+        "3",
+        "Research",
+        "Customer interview notes",
+        "2 pts",
+        "Security",
+        "SOC 2 evidence upload",
+        "3 pts",
+        "Support",
+        "Holiday support rota",
+        "1 pts"
+      ],
+      "bbox": {
+        "x": 0.672,
+        "y": 0.125,
+        "width": 0.302,
+        "height": 0.612
+      }
+    }
+  ],
+  "colors": [
+    {
+      "hex": "#f4f6f8",
+      "usage": "Page background"
+    },
+    {
+      "hex": "#e4e9f0",
+      "usage": "Column container background"
+    },
+    {
+      "hex": "#ffffff",
+      "usage": "Task card background"
+    },
+    {
+      "hex": "#111827",
+      "usage": "Main headers and button background"
+    },
+    {
+      "hex": "#6b7280",
+      "usage": "Secondary text, metadata, and placeholder circles"
+    },
+    {
+      "hex": "#3b82f6",
+      "usage": "Blue user avatar"
+    },
+    {
+      "hex": "#ec4899",
+      "usage": "Pink badge and user avatar"
+    },
+    {
+      "hex": "#eab308",
+      "usage": "Yellow badge and user avatar"
+    },
+    {
+      "hex": "#10b981",
+      "usage": "Green status dot and user avatar"
+    },
+    {
+      "hex": "#fce7f3",
+      "usage": "Marketing tag background"
+    },
+    {
+      "hex": "#fef3c7",
+      "usage": "Design tag background"
+    },
+    {
+      "hex": "#e0e7ff",
+      "usage": "Product / Engineering tag background"
+    },
+    {
+      "hex": "#cffafe",
+      "usage": "Research tag background"
+    },
+    {
+      "hex": "#fee2e2",
+      "usage": "Security tag background"
+    },
+    {
+      "hex": "#ecfccb",
+      "usage": "Support tag background"
+    }
+  ],
+  "typography": [
+    {
+      "role": "Page Title",
+      "size_px": 24,
+      "weight": 700,
+      "line_height_px": 32,
+      "family_hint": "sans-serif"
+    },
+    {
+      "role": "Column Header",
+      "size_px": 16,
+      "weight": 600,
+      "line_height_px": 24,
+      "family_hint": "sans-serif"
+    },
+    {
+      "role": "Task Card Title",
+      "size_px": 15,
+      "weight": 600,
+      "line_height_px": 22,
+      "family_hint": "sans-serif"
+    },
+    {
+      "role": "Category Tag",
+      "size_px": 12,
+      "weight": 500,
+      "line_height_px": 16,
+      "family_hint": "sans-serif"
+    },
+    {
+      "role": "Task Metadata (Points)",
+      "size_px": 13,
+      "weight": 500,
+      "line_height_px": 18,
+      "family_hint": "sans-serif"
+    },
+    {
+      "role": "Button Text",
+      "size_px": 14,
+      "weight": 600,
+      "line_height_px": 20,
+      "family_hint": "sans-serif"
+    }
+  ],
+  "spacing_and_shape": "The layout uses a generous grid system with columns spaced evenly. Columns have rounded corners (border-radius: 16px) and padding. Task cards inside columns have rounded corners (border-radius: 12px), inner padding of 16px, and vertical spacing of 16px between cards.",
+  "icons": [
+    "circle"
+  ],
+  "ambiguities": [],
+  "questions": []
+}

@@ -1,0 +1,13 @@
+# Reasoning effort trade-off (PLAN.md §13). Effort maps to Claude output_config.effort and
+# Gemini thinking level; compare quality against cost and time.
+name: effort
+description: Effort medium vs high for analyze, generate and patch (full agent).
+benchmark: benchmark.yaml
+baseline: high
+max_total_cost_usd: 10
+variants:
+  - name: high
+    label: Effort high (default)
+  - name: medium
+    label: Effort medium
+    effort: {analyze: medium, generate: medium, patch: medium}

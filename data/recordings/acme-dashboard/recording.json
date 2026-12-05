@@ -1,0 +1,24 @@
+{
+  "slug": "acme-dashboard",
+  "title": "Dashboard on a design system",
+  "description": "Uses the uploaded Acme design system: its tokens and components, matched to the screenshot's colors.",
+  "category": "dashboard",
+  "source_run_id": "eb051913d5cb43d0b106f493549174f8",
+  "provider": "gemini",
+  "model": "gemini-3.5-flash-lite",
+  "viewport": {
+    "width": 1280,
+    "height": 800
+  },
+  "original_size": [
+    1280,
+    800
+  ],
+  "recorded_at": "2026-12-04T20:02:27.243001Z",
+  "first_score": 0.9198,
+  "score": 0.9198,
+  "iterations": 1,
+  "duration_ms": 53564,
+  "list_cost_usd": 0.0322,
+  "events": 60
+}

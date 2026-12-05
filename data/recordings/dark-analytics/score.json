@@ -1,0 +1,123 @@
+{
+  "score": 0.8403,
+  "pixel_score": 0.8008,
+  "ssim": 0.7104,
+  "critique_score": 0.99,
+  "weights": {
+    "ssim": 0.4,
+    "pixel": 0.2,
+    "critique": 0.4
+  },
+  "iteration": 2,
+  "summary": "The render is extremely close to the original design, with only minor sub-pixel rendering differences in fonts and borders.",
+  "issues": [
+    {
+      "title": "Month labels vertical alignment",
+      "category": "spacing",
+      "severity": "low",
+      "region": {
+        "x": 0.05,
+        "y": 0.72,
+        "width": 0.9,
+        "height": 0.05
+      },
+      "observed": "The month letters (J, F, M, etc.) are slightly lower in the render relative to the bottom axis.",
+      "expected": "Month letters positioned precisely relative to the chart bars.",
+      "fix": "Adjust padding-bottom or flex alignment on the x-axis label container."
+    }
+  ],
+  "regions": [
+    {
+      "x": 880,
+      "y": 480,
+      "width": 400,
+      "height": 320,
+      "pixel_mismatch": 0.3327,
+      "ssim": 0.5496,
+      "severity": "high"
+    },
+    {
+      "x": 480,
+      "y": 480,
+      "width": 400,
+      "height": 320,
+      "pixel_mismatch": 0.4105,
+      "ssim": 0.5289,
+      "severity": "high"
+    },
+    {
+      "x": 0,
+      "y": 480,
+      "width": 320,
+      "height": 320,
+      "pixel_mismatch": 0.3999,
+      "ssim": 0.5741,
+      "severity": "high"
+    },
+    {
+      "x": 880,
+      "y": 240,
+      "width": 400,
+      "height": 240,
+      "pixel_mismatch": 0.2799,
+      "ssim": 0.6242,
+      "severity": "medium"
+    },
+    {
+      "x": 320,
+      "y": 480,
+      "width": 160,
+      "height": 320,
+      "pixel_mismatch": 0.3634,
+      "ssim": 0.5403,
+      "severity": "high"
+    },
+    {
+      "x": 240,
+      "y": 400,
+      "width": 400,
+      "height": 80,
+      "pixel_mismatch": 0.4156,
+      "ssim": 0.6454,
+      "severity": "high"
+    },
+    {
+      "x": 640,
+      "y": 240,
+      "width": 240,
+      "height": 240,
+      "pixel_mismatch": 0.241,
+      "ssim": 0.6992,
+      "severity": "medium"
+    },
+    {
+      "x": 0,
+      "y": 80,
+      "width": 320,
+      "height": 320,
+      "pixel_mismatch": 0.0497,
+      "ssim": 0.6739,
+      "severity": "low"
+    }
+  ],
+  "size_mismatch": null,
+  "render_errors": [],
+  "token_usage": null,
+  "a11y": {
+    "violations": [
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "help": "Elements must meet minimum color contrast ratio thresholds",
+        "nodes": 3
+      },
+      {
+        "id": "document-title",
+        "impact": "serious",
+        "help": "Documents must have <title> element to aid in navigation",
+        "nodes": 1
+      }
+    ],
+    "error": null
+  }
+}

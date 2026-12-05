@@ -1,0 +1,9 @@
+# Quick check after prompt or graph changes (PLAN.md §13 "smoke eval"): 3 samples, full agent.
+name: smoke
+description: Smoke eval, 3 samples with the full agent.
+benchmark: benchmark.yaml
+samples: [pricing, login-split, mobile-profile]
+max_total_cost_usd: 2
+variants:
+  - name: full
+    label: Full agent

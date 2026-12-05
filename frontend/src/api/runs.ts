@@ -1,5 +1,6 @@
 // Mirrors backend/app/runs/models.py (RunEvent) and backend/app/llm/base.py (LLMCall).
 // Hand-written for now; could be generated from the OpenAPI schema later (Phase 10).
+import { keyHeaders, useVisitorKey } from '../features/demo/visitorKey.ts'
 
 export type Viewport = { width: number; height: number }
 export type StepId =
@@ -180,6 +181,8 @@ export type RunEvent =
         limits?: { max_iterations: number; target_score: number }
         design_system?: { id: string; name: string } | null
         interactive?: boolean
+        byok?: boolean // ran on the visitor's own key
+        replay?: ReplayInfo // a recorded run played back (no LLM calls)
       }
     >
   | EventOf<'step_started', { step: StepId; label: string; iteration?: number | null }>
@@ -192,7 +195,7 @@ export type RunEvent =
   | EventOf<'tokens', TokensInfo>
   | EventOf<'retrieved', { retrieved: Retrieved | null }>
   | EventOf<'iteration_started', { iteration: number; kind: IterationKind; issues?: string[] }>
-  | EventOf<'code_delta', { text: string }>
+  | EventOf<'code_delta', { text: string; reset?: boolean }>
   | EventOf<'file_updated', { path: string; content: string; iteration?: number }>
   | EventOf<
       'patch_applied',
@@ -226,6 +229,8 @@ export type RunEvent =
       }
     >
 
+export type ReplayInfo = { slug: string; title: string; speed: number; recorded_at: string }
+
 export type CreateRunResponse = { run_id: string; viewport: Viewport }
 
 /** Throws the API's `detail` message for a failed response. */
@@ -248,11 +253,26 @@ export async function createRun(
   if (options.designSystemId) form.append('design_system_id', options.designSystemId)
   if (options.interactive) form.append('interactive', 'true')
 
-  const res = await ensureOk(await fetch('/api/runs', { method: 'POST', body: form }))
+  const visitor = useVisitorKey.getState().visitor
+  if (visitor) {
+    form.append('provider', visitor.provider)
+    form.append('model', visitor.model)
+  }
+  const res = await ensureOk(await fetch('/api/runs', { method: 'POST', body: form, headers: keyHeaders() }))
   return (await res.json()) as CreateRunResponse
 }
 
-export type RunSnapshot = { saved_as_example: boolean; run: { status: RunStatus; score: number | null } }
+export type RunSnapshot = {
+  saved_as_example: boolean
+  trace_url: string | null
+  run: {
+    status: RunStatus
+    score: number | null
+    eval: { eval_id: string; sample: string; variant: string } | null
+    byok: boolean
+    replay_of: string | null
+  }
+}
 
 export async function fetchRun(runId: string): Promise<RunSnapshot> {
   const res = await ensureOk(await fetch(`/api/runs/${runId}`))
@@ -280,7 +300,12 @@ export async function fetchRenderHtml(runId: string, iteration: number): Promise
 
 async function post(path: string, body: unknown): Promise<void> {
   await ensureOk(
-    await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+    // A paused run on a visitor's key continues only with the key sent again.
+    await fetch(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...keyHeaders() },
+      body: JSON.stringify(body),
+    }),
   )
 }
 

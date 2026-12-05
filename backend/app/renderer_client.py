@@ -20,6 +20,20 @@ class BuildError(BaseModel):
     column: int | None = None
 
 
+class A11yViolation(BaseModel):
+    id: str
+    impact: str | None = None
+    help: str = ""
+    nodes: int = 0
+
+
+class A11yResult(BaseModel):
+    """axe-core (WCAG 2 A/AA) results for a render."""
+
+    violations: list[A11yViolation] = []
+    error: str | None = None
+
+
 class RenderResult(BaseModel):
     ok: bool
     html: str | None
@@ -27,6 +41,7 @@ class RenderResult(BaseModel):
     build_errors: list[BuildError]
     console_errors: list[str]
     timings: dict[str, Any]
+    a11y: A11yResult | None = None  # renderer ≥ 0.6 with `a11y=True`
 
 
 class DiffRegion(BaseModel):
@@ -57,11 +72,18 @@ class RendererClient:
         self._timeout = timeout_s
 
     async def render(
-        self, files: dict[str, str], viewport: Viewport, *, theme_css: str | None = None
+        self,
+        files: dict[str, str],
+        viewport: Viewport,
+        *,
+        theme_css: str | None = None,
+        a11y: bool = False,
     ) -> RenderResult:
         payload: dict[str, Any] = {"files": files, "viewport": viewport.model_dump()}
         if theme_css:
             payload["theme_css"] = theme_css
+        if a11y:  # only sent when asked: older renderers reject unknown fields
+            payload["a11y"] = True
         data = await self._post("/render", payload)
         return RenderResult.model_validate(data)
 

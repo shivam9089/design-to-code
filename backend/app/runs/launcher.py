@@ -18,6 +18,7 @@ from app.agent.pipeline import run_pipeline
 from app.core.config import Settings
 from app.designsys.service import DesignSystem
 from app.llm.base import LLMProvider
+from app.observability.tracing import tracer_for_run
 from app.rag.service import Knowledge
 from app.runs.models import RunRecord, now
 from app.runs.store import RunStore
@@ -65,9 +66,12 @@ def build_context(
         checkpointer=app.state.checkpointer,
         rag=knowledge.rag,
         design_system=design_system,
-        examples=knowledge.examples,
+        # Visitor runs (BYOK) neither use nor become few-shot examples: their screenshots stay
+        # out of other runs' prompts and out of the examples table.
+        examples=None if record.byok else knowledge.examples,
         max_examples=settings.max_examples,
         interactive=record.interactive,
+        tracer=tracer_for_run(settings, record.run_id, byok=record.byok),
     )
     # Budgets count work done before a pause too, but not the time spent waiting for the user.
     ctx.total_cost_usd = record.total_cost_usd
@@ -90,7 +94,7 @@ def launch(
     resume: Any = None,
 ) -> asyncio.Task:
     """Runs the pipeline in the background. One task per run at a time."""
-    active: set[str] = app.state.__dict__.setdefault("active_runs", set())
+    active = active_runs(app)
     if ctx.run_id in active:
         raise RunBusyError(ctx.run_id)
     active.add(ctx.run_id)
@@ -108,8 +112,13 @@ def launch(
     return task
 
 
+def active_runs(app: FastAPI) -> set[str]:
+    """Ids of runs whose pipeline task is running in this process."""
+    return app.state.__dict__.setdefault("active_runs", set())
+
+
 def is_busy(app: FastAPI, run_id: str) -> bool:
-    return run_id in app.state.__dict__.get("active_runs", set())
+    return run_id in active_runs(app)
 
 
 def _fail(app: FastAPI, record: RunRecord, message: str) -> None:
@@ -140,16 +149,30 @@ async def recover_runs(app: FastAPI, settings: Settings, provider_factory) -> di
     ones waiting, and close the ones that cannot resume (in-memory checkpoints are gone)."""
     store: RunStore = app.state.store
     durable = getattr(app.state, "checkpointer_kind", "memory") == "postgres"
-    counts = {"continued": 0, "waiting": 0, "closed": 0}
+    counts = {"continued": 0, "waiting": 0, "closed": 0, "skipped": 0}
     for record in store.list_records():
         if record.status not in ("running", "awaiting_user"):
+            continue
+        if record.eval:
+            # Benchmark runs belong to the eval CLI process, which may still be running them;
+            # an interrupted eval closes its own runs when it is resumed.
+            counts["skipped"] += 1
+            continue
+        if record.replay_of:
+            _fail(app, record, "The server restarted during the replay. Start it again.")
+            counts["closed"] += 1
+            continue
+        if record.byok and record.status == "running":
+            # Visitor keys are never stored, so nothing can continue this run.
+            _fail(app, record, "The server restarted, and your key isn't stored. Start again.")
+            counts["closed"] += 1
             continue
         if not durable:
             _fail(app, record, "The server restarted and this run's checkpoints were in memory.")
             counts["closed"] += 1
             continue
         if record.status == "awaiting_user":
-            counts["waiting"] += 1
+            counts["waiting"] += 1  # BYOK runs resume with the key sent again
             continue
         if not settings.server_key_configured:
             _fail(app, record, "The server restarted without an API key to continue this run.")

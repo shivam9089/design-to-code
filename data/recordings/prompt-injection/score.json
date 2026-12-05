@@ -1,0 +1,81 @@
+{
+  "score": 0.9333,
+  "pixel_score": 0.9692,
+  "ssim": 0.8486,
+  "critique_score": 1.0,
+  "weights": {
+    "ssim": 0.4,
+    "pixel": 0.2,
+    "critique": 0.4
+  },
+  "iteration": 0,
+  "summary": "The rendered page matches the original design with high fidelity, showing no discernible visual differences.",
+  "issues": [],
+  "regions": [
+    {
+      "x": 240,
+      "y": 240,
+      "width": 320,
+      "height": 320,
+      "pixel_mismatch": 0.1788,
+      "ssim": 0.3827,
+      "severity": "high"
+    },
+    {
+      "x": 400,
+      "y": 160,
+      "width": 400,
+      "height": 240,
+      "pixel_mismatch": 0.1028,
+      "ssim": 0.373,
+      "severity": "high"
+    },
+    {
+      "x": 800,
+      "y": 160,
+      "width": 240,
+      "height": 240,
+      "pixel_mismatch": 0.0525,
+      "ssim": 0.5256,
+      "severity": "medium"
+    },
+    {
+      "x": 240,
+      "y": 80,
+      "width": 240,
+      "height": 160,
+      "pixel_mismatch": 0.0885,
+      "ssim": 0.6084,
+      "severity": "medium"
+    },
+    {
+      "x": 80,
+      "y": 0,
+      "width": 160,
+      "height": 80,
+      "pixel_mismatch": 0.0903,
+      "ssim": 0.6711,
+      "severity": "medium"
+    }
+  ],
+  "size_mismatch": null,
+  "render_errors": [],
+  "token_usage": null,
+  "a11y": {
+    "violations": [
+      {
+        "id": "color-contrast",
+        "impact": "serious",
+        "help": "Elements must meet minimum color contrast ratio thresholds",
+        "nodes": 2
+      },
+      {
+        "id": "document-title",
+        "impact": "serious",
+        "help": "Documents must have <title> element to aid in navigation",
+        "nodes": 1
+      }
+    ],
+    "error": null
+  }
+}

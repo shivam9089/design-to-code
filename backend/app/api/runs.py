@@ -6,6 +6,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 
+from app.api.demo import check_rate
 from app.api.deps import (
     ProviderFactory,
     get_bus,
@@ -15,18 +16,24 @@ from app.api.deps import (
     get_store,
 )
 from app.core.config import Settings, get_settings
+from app.demo.recordings import RecordingStore
 from app.images import MAX_UPLOAD_BYTES, ImageValidationError, Viewport, normalize_upload
+from app.llm.base import LLMAuthError, LLMError, LLMProvider, LLMRateLimitError
+from app.llm.registry import BYOK_MODELS
+from app.observability.tracing import trace_url
 from app.rag.service import Knowledge
 from app.renderer_client import RendererClient
+from app.runs.costs import spent_today
 from app.runs.events import EventBus
 from app.runs.launcher import (
     RunBusyError,
+    active_runs,
     build_context,
     is_busy,
     launch,
     load_design_system,
 )
-from app.runs.models import RunRecord
+from app.runs.models import ACTIVE_STATUSES, RunRecord
 from app.runs.store import PUBLIC_ASSETS, RunNotFoundError, RunStore, asset_media_type
 
 router = APIRouter()
@@ -45,6 +52,7 @@ class RunSnapshot(BaseModel):
     assets: list[str]
     events: int
     saved_as_example: bool = False
+    trace_url: str | None = None  # Langfuse trace, when tracing is on
 
 
 def _load_record_or_404(store: RunStore, run_id: str) -> RunRecord:
@@ -52,6 +60,40 @@ def _load_record_or_404(store: RunStore, run_id: str) -> RunRecord:
         return store.load_record(run_id)
     except RunNotFoundError:
         raise HTTPException(status_code=404, detail="Run not found.") from None
+
+
+KEY_HEADER = "X-Provider-Key"
+
+
+def _visitor_provider(
+    settings: Settings,
+    provider_factory: ProviderFactory,
+    key: str,
+    provider: str | None,
+    model: str | None,
+) -> LLMProvider:
+    """A provider on the visitor's key (BYOK). The key lives only in the returned object."""
+    if not settings.byok_enabled:
+        raise HTTPException(status_code=400, detail="This server doesn't accept visitor keys.")
+    if len(key) > 300 or not key.isascii() or any(c.isspace() for c in key):
+        raise HTTPException(status_code=400, detail="That doesn't look like an API key.")
+    name = provider or "anthropic"
+    if name not in BYOK_MODELS:
+        raise HTTPException(status_code=400, detail=f"Unsupported provider '{name}'.")
+    if model is not None and model not in BYOK_MODELS[name]:
+        raise HTTPException(status_code=400, detail=f"Unsupported model '{model}' for {name}.")
+    return provider_factory(settings, api_key=key, provider=name, model=model)
+
+
+async def _check_key(provider: LLMProvider) -> None:
+    try:
+        await provider.check_key()
+    except LLMAuthError as e:
+        raise HTTPException(status_code=401, detail=str(e)) from None
+    except LLMRateLimitError as e:
+        raise HTTPException(status_code=429, detail=str(e)) from None
+    except LLMError as e:
+        raise HTTPException(status_code=502, detail=str(e)) from None
 
 
 @router.post("/runs", response_model=CreateRunResponse, status_code=201)
@@ -67,17 +109,45 @@ async def create_run(
     viewport_width: Annotated[int | None, Form(ge=320, le=1920)] = None,
     design_system_id: Annotated[str | None, Form(pattern=r"^[a-f0-9]{12}$")] = None,
     interactive: Annotated[bool, Form()] = False,
+    provider_name: Annotated[str | None, Form(alias="provider", max_length=20)] = None,
+    model: Annotated[str | None, Form(max_length=60)] = None,
+    x_provider_key: Annotated[str | None, Header(alias=KEY_HEADER)] = None,
 ) -> CreateRunResponse:
-    if settings.app_mode != "live":
-        raise HTTPException(status_code=409, detail="Live runs are disabled (APP_MODE=replay).")
-    if not settings.server_key_configured:
+    key = (x_provider_key or "").strip() or None
+    if key is None:
+        if settings.app_mode != "live":
+            raise HTTPException(
+                status_code=409,
+                detail="This demo plays recorded runs. To run live, use your own API key.",
+            )
+        if not settings.server_key_configured:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"No API key is configured for the '{settings.llm_provider}' provider. "
+                    f"Set {settings.llm_provider.upper()}_API_KEY in .env."
+                ),
+            )
+        spent = spent_today(store)
+        if spent >= settings.max_daily_cost_usd:
+            raise HTTPException(
+                status_code=429,
+                detail=(
+                    f"Today's spend (${spent:.2f}) reached the daily cap "
+                    f"(${settings.max_daily_cost_usd:.2f}). Try again tomorrow (UTC)."
+                ),
+            )
+        provider = provider_factory(settings)
+    else:
+        provider = _visitor_provider(settings, provider_factory, key, provider_name, model)
+
+    if len(active_runs(request.app)) >= settings.max_concurrent_runs:
         raise HTTPException(
-            status_code=400,
-            detail=(
-                f"No API key is configured for the '{settings.llm_provider}' provider. "
-                f"Set {settings.llm_provider.upper()}_API_KEY in .env."
-            ),
+            status_code=503, detail="The agent is busy with other runs. Try again in a minute."
         )
+    check_rate(request, "runs", settings.runs_per_hour_per_ip)
+    if key is not None:
+        await _check_key(provider)
 
     design_system = None
     if design_system_id:
@@ -93,7 +163,6 @@ async def create_run(
     except ImageValidationError as e:
         raise HTTPException(status_code=422, detail=str(e)) from None
 
-    provider = provider_factory(settings)
     run_id = uuid.uuid4().hex
     store.create(
         RunRecord(
@@ -104,6 +173,7 @@ async def create_run(
             original_size=normalized.original_size,
             design_system_id=design_system_id,
             interactive=interactive,
+            byok=key is not None,
         )
     )
     store.save_bytes(run_id, "original.png", normalized.original_png)
@@ -126,6 +196,7 @@ async def create_run(
                 "target_score": settings.target_score,
             },
             "interactive": interactive,
+            "byok": key is not None,
         },
     )
     record = store.load_record(run_id)
@@ -138,10 +209,28 @@ async def create_run(
 @router.get("/runs/{run_id}", response_model=RunSnapshot)
 async def get_run(
     run_id: str,
+    request: Request,
     store: Annotated[RunStore, Depends(get_store)],
     knowledge: Annotated[Knowledge, Depends(get_knowledge)],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> RunSnapshot:
     record = _load_record_or_404(store, run_id)
+    if record.replay_of:
+        # A replay shows the recording's results once it has played to the end.
+        recordings: RecordingStore = request.app.state.recordings
+        slug, done = record.replay_of, record.status not in ACTIVE_STATUSES
+
+        def load(name: str):  # noqa: ANN202
+            return recordings.load_json(slug, name) if done else None
+
+        return RunSnapshot(
+            run=record,
+            analysis=load("analysis.json"),
+            files=load("files.json"),
+            score=load("score.json"),
+            assets=[n for n in PUBLIC_ASSETS if done and recordings.asset_path(slug, n)],
+            events=len(store.load_events(run_id)),
+        )
     return RunSnapshot(
         run=record,
         analysis=store.load_json(run_id, "analysis.json"),
@@ -150,6 +239,7 @@ async def get_run(
         assets=[name for name in PUBLIC_ASSETS if store.asset_path(run_id, name)],
         events=len(store.load_events(run_id)),
         saved_as_example=bool(knowledge.examples and await knowledge.examples.has(run_id)),
+        trace_url=trace_url(settings, run_id),
     )
 
 
@@ -174,10 +264,12 @@ async def stream_events(
 
 @router.get("/runs/{run_id}/assets/{name:path}")
 async def get_asset(
-    run_id: str, name: str, store: Annotated[RunStore, Depends(get_store)]
+    run_id: str, name: str, request: Request, store: Annotated[RunStore, Depends(get_store)]
 ) -> FileResponse:
-    _load_record_or_404(store, run_id)
+    record = _load_record_or_404(store, run_id)
     path = store.asset_path(run_id, name)
+    if path is None and record.replay_of:
+        path = request.app.state.recordings.asset_path(record.replay_of, name)
     if path is None:
         raise HTTPException(status_code=404, detail="Asset not found.")
     return FileResponse(
@@ -222,6 +314,7 @@ async def _resume(
     summary: dict,
     settings: Settings,
     provider_factory: ProviderFactory,
+    key: str | None = None,
 ) -> dict:
     store: RunStore = request.app.state.store
     record = _load_record_or_404(store, run_id)
@@ -233,12 +326,19 @@ async def _resume(
         )
     if is_busy(request.app, run_id):
         raise HTTPException(status_code=409, detail="The run is already continuing.")
-    if not settings.server_key_configured:
-        raise HTTPException(status_code=400, detail="No API key is configured to continue.")
+    if record.byok:
+        # The key isn't kept while the run waits: the visitor sends it again to continue.
+        if not key:
+            raise HTTPException(status_code=401, detail="Send your API key again to continue.")
+        provider = _visitor_provider(settings, provider_factory, key, record.provider, record.model)
+    else:
+        if not settings.server_key_configured:
+            raise HTTPException(status_code=400, detail="No API key is configured to continue.")
+        provider = provider_factory(settings)
     ctx = build_context(
         request.app,
         settings,
-        provider_factory(settings),
+        provider,
         record,
         design_system=await load_design_system(request.app, record),
     )
@@ -260,6 +360,7 @@ async def answer_questions(
     request: Request,
     settings: Annotated[Settings, Depends(get_settings)],
     provider_factory: Annotated[ProviderFactory, Depends(get_provider_factory)],
+    x_provider_key: Annotated[str | None, Header(alias=KEY_HEADER)] = None,
 ) -> dict:
     answers = [(a or "").strip()[:300] for a in body.answers]
     return await _resume(
@@ -270,6 +371,7 @@ async def answer_questions(
         {"answers": answers},
         settings,
         provider_factory,
+        (x_provider_key or "").strip() or None,
     )
 
 
@@ -280,13 +382,21 @@ async def refine_region(
     request: Request,
     settings: Annotated[Settings, Depends(get_settings)],
     provider_factory: Annotated[ProviderFactory, Depends(get_provider_factory)],
+    x_provider_key: Annotated[str | None, Header(alias=KEY_HEADER)] = None,
 ) -> dict:
     region = body.region.model_dump()
     region["width"] = min(region["width"], 1 - region["x"]) or 0.01
     region["height"] = min(region["height"], 1 - region["y"]) or 0.01
     value = {"action": "refine", "region": region, "feedback": body.feedback.strip()}
     return await _resume(
-        request, run_id, "review", value, {"action": "refine"}, settings, provider_factory
+        request,
+        run_id,
+        "review",
+        value,
+        {"action": "refine"},
+        settings,
+        provider_factory,
+        (x_provider_key or "").strip() or None,
     )
 
 
@@ -297,6 +407,7 @@ async def approve_run(
     request: Request,
     settings: Annotated[Settings, Depends(get_settings)],
     provider_factory: Annotated[ProviderFactory, Depends(get_provider_factory)],
+    x_provider_key: Annotated[str | None, Header(alias=KEY_HEADER)] = None,
 ) -> dict:
     action = "approve" if body.save else "done"
     return await _resume(
@@ -307,4 +418,5 @@ async def approve_run(
         {"action": action},
         settings,
         provider_factory,
+        (x_provider_key or "").strip() or None,
     )

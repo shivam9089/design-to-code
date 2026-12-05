@@ -5,7 +5,7 @@
 
 ## Current status
 
-- **Current phase:** Phase 6 ✅ done (human-in-the-loop: clarify questions, review with approve/refine a region, resume after restarts; verified live in Docker). Phase 7 (evals and observability) is next.
+- **Current phase:** Phase 8 ✅ done (7 curated recordings + replay mode, bring-your-own-key live runs, per-IP limits, key redaction; verified in Docker with `make demo-up`). Phase 9 (OpenAI adapter) is next.
 - **Next step:** see "Next up" below
 - **Blockers:**
   - None for local work. OrbStack installed 2026-12-03 (Docker 29.8.2, Compose 5.5.0); pgvector 0.8.7 is enabled in the `d2c` database.
@@ -22,8 +22,8 @@
 | 4. RAG (component docs) | ✅ done |
 | 5. Design systems + past generations | ✅ done |
 | 6. Human-in-the-loop | ✅ done |
-| 7. Evals and observability | ⬜ |
-| 8. Demo mode (replay) + BYOK | ⬜ |
+| 7. Evals and observability | ✅ done (ablation on Gemini flash-lite; Claude run pending a key) |
+| 8. Demo mode (replay) + BYOK | ✅ done |
 | 9. OpenAI adapter | ⬜ |
 | 10. Polish and ship | ⬜ |
 
@@ -162,6 +162,48 @@ All three reached the 90 % target on the first version. Score differences of a f
 
 **Known limits:** time spent in a step that a restart interrupts isn't counted in `active_seconds`; the step re-runs (one repeated LLM call). Starting a new run while one is paused is allowed and leaves the paused one waiting.
 
+### Phase 7 tasks
+
+- [x] Benchmark: 15 screens in `data/benchmark/` (TSX sources + rendered PNGs, 12 categories incl. 2 mobile, dark, 2 on the acme design system, 1 prompt-injection screen with forbidden-pattern regexes); `benchmark.yaml` + configs `ablation`, `smoke`, `prompts`, `effort`
+- [x] Runner `app/evals/` (`python -m app.evals.run`): sample × variant, non-interactive, each run a normal run tagged `RunRecord.eval`; resume + `--retry-failed`; stops on 3 rate-limit/outage failures in a row, the eval's cost cap or the daily cap; SIGTERM saves it as "stopped"; results in `data/evals/<id>/` (`eval.json`, `results.jsonl`, `report.md`)
+- [x] Variant knobs on the agent: `max_iterations`, `max_repairs`, rag, examples, design system, prompt versions, effort, model; example retrieval skips near-identical screenshots (CLIP sim > 0.995) so the benchmark can't copy its own answer
+- [x] Metrics: first/final score, gain, SSIM, critique, target reached, iterations, repairs, build/render OK, axe-core violations (renderer 0.6.0, `a11y: true`), token adherence, prompt-injection followed, cost + list cost, tokens, calls, time; report with paired deltas (wins/ties/losses) and per-category/per-sample tables
+- [x] Evals page (`#evals`): score chart (first tick + target line), ablation table with Δ vs baseline, sample × variant matrix linking to runs, spend panel (daily list cost, by model, by step); run pages link to their benchmark and Langfuse trace
+- [x] Langfuse v4 self-hosted (`infra/langfuse`, `make langfuse-up`): trace id = run id, span per step, generation per LLM call (`TracingProvider`), scores `similarity`/`first_similarity`; text only with `LANGFUSE_CAPTURE_CONTENT=true`, never images or keys; a tracing failure never breaks a run
+- [x] Cost tracking: `list_cost_usd` on every call (paid price even on the free tier), `/api/costs` (daily, by model/step/kind), daily cap `MAX_DAILY_COST_USD` (API returns 429)
+- [x] Robustness found by the eval: Gemini busy retries with growing delay; structured calls retry after partial output; `generate` restarts a stream that failed mid-way (`code_delta` reset); 5-minute idle timeout on Gemini streams (one stalled 11 h); diff regions become issues when the critique finds none below target; restart recovery leaves eval runs to the eval CLI
+- [x] Tests: 174 backend, 26 renderer, 30 frontend
+
+**Ablation (gemini-3.5-flash-lite, 15 screens × 4 variants, $0 billed / $1.81 list):** full write-up in `data/eval/benchmark_results.md`.
+
+| Variant | First | Final | Paired Δ vs one-shot (W/T/L) | Iterations | List cost / run |
+|---|---|---|---|---|---|
+| One-shot | 90.2 % | 90.2 % | baseline | 1.0 | $0.026 |
+| + loop | 89.9 % | 90.4 % | +0.3 pts (7/4/4) | 1.5 | $0.032 |
+| + RAG | 89.8 % | 90.0 % | −0.1 pts (6/5/4) | 1.5 | $0.033 |
+| + examples (full) | 89.7 % | 89.7 % | −0.5 pts (4/7/4) | 1.4 | $0.031 |
+
+Honest reading: on this model and a 0.90 target, nothing beats one-shot beyond noise. One-shot reaches the target on 11/15 screens, so the loop runs on only 15 of 45 runs; run-to-run noise on the first attempt is ~3 pts (same prompt). The loop helps on the hard screens (blog +3.2, signup-mobile +3.0, orders-table +2.1) and recovered dark-analytics from 76 → 84 %. Prompt injection followed in 0/4 runs. All 60 renders built.
+
+**Known limits:** one run per cell (no repeats yet); Claude not benchmarked (no key); `sessionId` isn't set on child observations in Langfuse; the `document-title` axe failure in these results came from the renderer shell (fixed after the run); the CI smoke eval (§13) isn't wired up (needs a key in CI).
+
+### Phase 8 tasks
+
+- [x] Recordings (`app/demo/recordings.py`, CLI `python -m app.demo.record`): a trimmed copy of a finished run in `data/recordings/<slug>/` (events with timestamps, original/reference, per-iteration render/diff, analysis/files/score). Strips LLM call logs, eval tags, trace links, request ids and HITL pauses; refuses BYOK runs and replays. Committed (gitignore updated).
+- [x] 7 recordings from the Phase 7 ablation (benchmark designs, Gemini flash-lite): dark analytics (76 → 84 %, 4 iterations), pricing (3), SaaS landing, kanban, acme design-system dashboard, mobile sign-up, prompt injection. 9.1 MB.
+- [x] Replay (`app/demo/replay.py`): `POST /api/recordings/{slug}/replay` creates a run with `replay_of`; recorded events re-published through the event bus with the original gaps ÷ speed (2×), each capped at 1.5 s; assets served from the recording (the replay folder holds only `run.json` + `events.jsonl`). Old replays pruned after 24 h; a restart closes running replays; replays excluded from spend.
+- [x] `APP_MODE=replay`: server-key runs refused (409); `GET /api/demo` tells the UI what's available (live / BYOK + models / recordings / caps)
+- [x] BYOK: `X-Provider-Key` header + `provider`/`model` form fields, models from `BYOK_MODELS` (Opus/Sonnet/Haiku 5.5, Gemini 3.8 Flash / 3.5 Flash-Lite); key checked first with a free call (`check_key`: Anthropic `models.retrieve`, Gemini `models.get`) → 401/429 before anything is created. The key lives only in the run task's provider; a paused BYOK run resumes only with the key sent again; a restart closes running BYOK runs. BYOK runs: no few-shot examples in or out, Langfuse without content, not counted in the owner's daily cap, Gemini costed at paid list price so the per-run cap protects the visitor.
+- [x] Abuse limits: per-IP sliding window for runs (10/h) and replays (60/h), max 3 concurrent live runs; client IP via `X-Forwarded-For` from nginx, trusted only from private networks (`FORWARDED_ALLOW_IPS`, `--proxy-headers`)
+- [x] `app/core/redact.py`: log filter on every handler (root + uvicorn) redacting Anthropic/OpenAI/Google key patterns and `x-provider-key` values in messages and tracebacks
+- [x] UI: recordings gallery on the empty workspace ("Watch the agent work"); replay banner (title, date, model, speed, "Watch another"); "Try live with your key" dialog (provider, model, password field, "remember for this tab" = sessionStorage, never localStorage), masked key + Change/Forget; upload hidden until a key is set in replay mode; "Save as example" hidden for replays and BYOK runs
+- [x] `docker-compose.demo.yml` / `make demo-up`: replay mode + BYOK with server keys blanked
+- [x] Tests: 187 backend (+13), 26 renderer, 35 frontend (+5)
+
+**Live (Docker, `make demo-up`):** `/api/demo` → replay, BYOK, 7 recordings. No key → 409; made-up Anthropic and Gemini keys → 401 "key was rejected" (nothing created); unsupported provider → 400; logs show the visitor's address through nginx and no key text. Chrome: gallery → dark-analytics replay played all 4 iterations in ~40 s to 84 % with diff heatmaps from the recording, no console errors; key dialog → masked `sk-ant-…0000`, upload appears; Forget clears it. A real BYOK run (the Gemini key from `.env` sent as the header, signup-mobile sample, gemini-3.5-flash-lite) succeeded at 87.4 % in 3 iterations; the key appears in 0 run files and 0 log lines, `byok: true`, not saved as an example, costs listed under "byok" and $0 counted toward the daily cap.
+
+**Known limits:** rate limits are in memory (one process; several replicas need Redis). Recordings come from Gemini flash-lite until a Claude key is available (re-record with Opus for the public demo). The design-system list is visible to visitors. Visitors' screenshots are kept in `data/runs/` like any run (needs a retention policy before a public deploy). A deployed image needs `data/recordings/` copied in (Compose mounts `./data`).
+
 ## Decisions log
 
 | Date | Decision |
@@ -192,6 +234,14 @@ All three reached the 90 % target on the first version. Score differences of a f
 | 2026-12-04 | Phase 6: HITL is per run (`interactive`), on by default in the UI and off in the API, so scripted runs and the Phase 7 benchmark never wait. |
 | 2026-12-04 | A user refinement overrides the score-based regression guard: the user's version is kept if it renders. |
 | 2026-12-04 | Clarify questions come from the analysis call itself (structured `questions`), not an extra LLM call. |
+| 2026-12-04 | Phase 7: eval results are files (`data/evals/<id>/`, gitignored) rather than DB tables, matching runs; headline results copied to `data/eval/benchmark_results.md`. |
+| 2026-12-04 | Langfuse self-hosted v4 (separate compose project in `infra/langfuse`, only the web UI on 127.0.0.1:3000) rather than Langfuse Cloud, so prompts never leave the machine. |
+| 2026-12-04 | Evals pin `gemini-3.5-flash-lite` with no fallback model: the free-tier default (3.8-flash) took 5 min per analyze and fell back mid-run, which mixes models inside one result. |
+| 2026-12-05 | A benchmark run that fails counts as score 0 in the final-score mean; failures from provider outages are re-run with `--retry-failed` before reporting. |
+| 2026-12-05 | Phase 8: recordings are made deliberately with a CLI from chosen runs, not by a `RECORD_RUNS` switch: run folders are already complete, and curation keeps private or failed runs out of a public demo. `RECORD_RUNS` removed. |
+| 2026-12-05 | A replay is a normal run record (`replay_of`) fed by a timed re-publish of the recorded events, so the UI has no replay-specific code paths besides a banner; assets come from the recording, nothing is copied. |
+| 2026-12-05 | BYOK keys are not kept while a run waits for the user; the browser re-sends the key on resume. Keys are never stored server-side, even in memory beyond the active task. |
+| 2026-12-05 | Visitors may pick Gemini too (not just Anthropic), since the adapter exists; OpenAI joins in Phase 9. |
 | 2026-12-02 | Gemini adapter uses the SDK's Interactions API (`client.aio.interactions.create`, google-genai 3.6.1), the API Google's docs now use. Free-tier calls are costed at $0; Google may use free-tier content, so only sample designs go there. |
 
 ## Session log
@@ -237,5 +287,16 @@ All three reached the 90 % target on the first version. Score differences of a f
 - Built clarify/review interrupts, region refinement, resume endpoints and restart recovery (see Phase 6 tasks). Verified in Chrome and with container restarts; fixed the drag layer stacking bug found there.
 - Tests: 150 backend, 25 renderer, 28 frontend; ruff/lint/typecheck/build clean.
 
+### 2026-12-04/05: Session 4 (Phase 7)
+- Built the benchmark, eval runner, metrics, Evals page, Langfuse tracing and cost tracking (see Phase 7 tasks). Verified traces and the Evals page in Chrome.
+- Ran the 60-run ablation on gemini-3.5-flash-lite (~2 h of run time over two sittings). Fixed what it exposed: busy retries, mid-stream generation restarts, a stream that stalled for 11 h (idle timeout), eval runs clobbered by restart recovery, the renderer's missing `<title>`.
+- Tests: 174 backend, 26 renderer, 30 frontend; ruff/lint/build clean. Renderer container rebuilt.
+
+### 2026-12-05: Session 4 (continued, Phase 8)
+- Fixed the eval that hung 11 h on a silent Gemini stream (idle timeout), finished the ablation and wrote up Phase 7.
+- Built recordings, replay, BYOK, limits and redaction (see Phase 8 tasks); recorded 7 demos; verified with `make demo-up` in Docker and Chrome.
+- Tests: 187 backend, 26 renderer, 35 frontend; ruff/lint/build clean.
+
 ## Next up
-1. Phase 7: evals and observability. Benchmark set (10–20 screenshots incl. the samples), batch runner (non-interactive), ablations (RAG on/off, design system on/off, examples on/off, prompt versions), evals dashboard, Langfuse traces, cost tracking. Collected so far: reranker calibration for shadcn and DS component matching; token use across the benchmark.
+1. Phase 9: OpenAI adapter (`openai_provider.py`, `check_key`, BYOK provider option, provider ablation in the benchmark). See PLAN.md §7.4, §17.
+2. Later, with an Anthropic key: re-run `make eval-ablation` on Claude Opus 5.5 with 3 repeats per cell and a 0.95 target; wire the CI smoke eval.

@@ -15,6 +15,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from app.designsys.service import DesignSystem
 from app.images import Viewport
 from app.llm.base import LLMCall, LLMProvider
+from app.observability.tracing import RunTracer
 from app.rag.examples import ExampleStore
 from app.rag.retrieval import RagService
 from app.renderer_client import RendererClient
@@ -35,6 +36,7 @@ class LoopLimits:
     target_score: float = 0.90
     max_seconds: float = 900
     max_cost_usd: float = 1.50
+    max_repairs: int = 2  # repair attempts per iteration after a build or runtime error
 
 
 @dataclass
@@ -54,6 +56,12 @@ class RunContext:
     examples: ExampleStore | None = None  # saved runs used as few-shot examples
     max_examples: int = 2
     interactive: bool = False  # clarify questions + review at the end (LangGraph interrupts)
+    # Ablations (app/evals): prompt versions / effort per step that override the defaults, and
+    # a cap that keeps a saved run of the same screenshot out of the few-shot examples.
+    prompt_versions: dict[str, int] = field(default_factory=dict)
+    effort: dict[str, str] = field(default_factory=dict)
+    max_example_image_similarity: float | None = None
+    tracer: RunTracer = field(default_factory=RunTracer)  # Langfuse, or a no-op
     total_cost_usd: float = 0.0
     calls: list[LLMCall] = field(default_factory=list)
     current_step: str = "analyze"
@@ -84,15 +92,23 @@ class RunContext:
         If the block raises, only step_started is sent; the run's error event names the step."""
         self.current_step = name
         self.emit("step_started", {"step": name, "label": label, "iteration": iteration})
+        self.tracer.step_started(name, label, iteration)
         t0 = time.perf_counter()
         info: dict[str, Any] = {"summary": ""}
-        yield info
+        try:
+            yield info
+        except BaseException as e:
+            ms = int((time.perf_counter() - t0) * 1000)
+            self.tracer.step_finished(name, "", ms, error=f"{type(e).__name__}: {e}")
+            raise
+        duration_ms = int((time.perf_counter() - t0) * 1000)
+        self.tracer.step_finished(name, info["summary"], duration_ms)
         self.emit(
             "step_finished",
             {
                 "step": name,
                 "iteration": iteration,
-                "duration_ms": int((time.perf_counter() - t0) * 1000),
+                "duration_ms": duration_ms,
                 "summary": info["summary"],
             },
         )

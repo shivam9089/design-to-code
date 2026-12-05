@@ -21,6 +21,8 @@ from app.agent.schemas import (
 from app.images import Viewport
 from app.llm.base import Effort, LLMCall, LLMImage, OnText, T, Usage
 from app.renderer_client import (
+    A11yResult,
+    A11yViolation,
     BuildError,
     DiffRegion,
     DiffResult,
@@ -103,6 +105,7 @@ def make_call(step: str, cost: float = 0.01) -> LLMCall:
         model="fake-model",
         usage=Usage(input_tokens=1000, output_tokens=200),
         cost_usd=cost,
+        list_cost_usd=cost,
         latency_ms=5,
         stop_reason="end_turn",
     )
@@ -137,6 +140,13 @@ class FakeProvider:
         self.errors = errors or {}
         self.calls: list[str] = []
         self.prompts: dict[str, list[str]] = {}
+        self.key_error: Exception | None = None  # check_key raises it (BYOK tests)
+        self.key_checks = 0
+
+    async def check_key(self) -> None:
+        self.key_checks += 1
+        if self.key_error:
+            raise self.key_error
 
     def _count(self, step: str) -> int:
         return self.calls.count(step)
@@ -221,7 +231,12 @@ class FakeRenderer:
         self.diff_requests: list[tuple[bytes, bytes]] = []
 
     async def render(
-        self, files: dict[str, str], viewport: Viewport, *, theme_css: str | None = None
+        self,
+        files: dict[str, str],
+        viewport: Viewport,
+        *,
+        theme_css: str | None = None,
+        a11y: bool = False,
     ) -> RenderResult:
         self.requests.append((files, viewport))
         self.theme_css.append(theme_css)
@@ -244,6 +259,9 @@ class FakeRenderer:
             build_errors=[],
             console_errors=[] if kind == "ok" else ["Uncaught: boom"],
             timings={"bundle_ms": 1, "render_ms": 2},
+            a11y=A11yResult(violations=[A11yViolation(id="image-alt", impact="critical", nodes=1)])
+            if a11y
+            else None,
         )
 
     async def diff(self, original_png: bytes, render_png: bytes) -> DiffResult:
@@ -353,9 +371,32 @@ class FakeDesignSystems:
 
     def __init__(self, *systems):
         self.systems = {ds.id: ds for ds in systems}
+        self.created = 0
 
     async def get(self, ds_id):
         return self.systems.get(ds_id)
+
+    async def list(self):
+        return [ds.summary() for ds in self.systems.values()]
+
+    async def create(self, tokens_raw, files, name=None):
+        import json
+        from datetime import datetime
+
+        from app.designsys.service import DesignSystem
+        from app.designsys.tokens import parse_tokens
+
+        tokens = parse_tokens(json.loads(tokens_raw))
+        self.created += 1
+        ds = DesignSystem(
+            id=f"{self.created:012x}",
+            name=name or tokens.name,
+            tokens=tokens,
+            files=files,
+            created_at=datetime.now().astimezone(),
+        )
+        self.systems[ds.id] = ds
+        return ds
 
 
 class FakeExamples:
@@ -377,3 +418,6 @@ class FakeExamples:
 
     async def has(self, run_id):
         return False
+
+    async def count(self):
+        return len(self.examples)

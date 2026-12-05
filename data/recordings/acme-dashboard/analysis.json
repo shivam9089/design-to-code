@@ -1,0 +1,218 @@
+{
+  "summary": "An admin overview dashboard featuring a left sidebar navigation, top header with an invite button, three metric summary cards (Monthly revenue, Active customers, Churn rate), and a data table displaying Recent accounts with company details, plan types, seats, and status badges.",
+  "page_type": "dashboard",
+  "background_hex": "#f8fafc",
+  "overall_layout": "Sidebar layout with a fixed-width left navigation panel and a fluid main content area on the right containing stacked sections (Header, Metric cards grid, and Data table).",
+  "sections": [
+    {
+      "name": "Sidebar Navigation",
+      "purpose": "Primary site navigation and brand identity",
+      "layout": "Vertical column with brand header at the top and vertical navigation links below",
+      "components": [
+        "brand logo",
+        "brand name",
+        "active navigation link",
+        "navigation links"
+      ],
+      "visible_text": [
+        "Acme",
+        "Overview",
+        "Reports",
+        "Customers",
+        "Settings"
+      ],
+      "bbox": {
+        "x": 0.0,
+        "y": 0.0,
+        "width": 0.187,
+        "height": 1.0
+      }
+    },
+    {
+      "name": "Page Header",
+      "purpose": "Display page title, subtitle, and primary call-to-action button",
+      "layout": "Horizontal flex container with title/subtitle on the left and action button on the right",
+      "components": [
+        "page title",
+        "subtitle",
+        "pill button"
+      ],
+      "visible_text": [
+        "Overview",
+        "Your workspace at a glance, updated hourly.",
+        "Invite teammates"
+      ],
+      "bbox": {
+        "x": 0.187,
+        "y": 0.0,
+        "width": 0.813,
+        "height": 0.18
+      }
+    },
+    {
+      "name": "Metrics Cards Section",
+      "purpose": "Display key performance indicators and growth trends",
+      "layout": "Three-column grid of white cards with rounded corners",
+      "components": [
+        "metric card",
+        "trend indicator"
+      ],
+      "visible_text": [
+        "Monthly revenue",
+        "$48,210",
+        "12.4%",
+        "Active customers",
+        "2,381",
+        "3.1%",
+        "Churn rate",
+        "1.9%",
+        "0.4%"
+      ],
+      "bbox": {
+        "x": 0.187,
+        "y": 0.18,
+        "width": 0.813,
+        "height": 0.19
+      }
+    },
+    {
+      "name": "Recent Accounts Table Section",
+      "purpose": "Show recent account activities, plans, seat allocations, and statuses in a structured table",
+      "layout": "Card container holding a structured table with header and rows",
+      "components": [
+        "card container",
+        "table header badge",
+        "data table",
+        "status badge"
+      ],
+      "visible_text": [
+        "Recent accounts",
+        "4 new this week",
+        "Company",
+        "Plan",
+        "Seats",
+        "Status",
+        "Northwind Traders",
+        "Business",
+        "48",
+        "Active",
+        "Globex Corporation",
+        "Starter",
+        "12",
+        "Trial",
+        "Initech",
+        "Business",
+        "31",
+        "Active",
+        "Umbrella Health",
+        "Enterprise",
+        "220",
+        "Active"
+      ],
+      "bbox": {
+        "x": 0.187,
+        "y": 0.37,
+        "width": 0.813,
+        "height": 0.41
+      }
+    }
+  ],
+  "colors": [
+    {
+      "hex": "#ffffff",
+      "usage": "Sidebar background, cards background, table background"
+    },
+    {
+      "hex": "#f8fafc",
+      "usage": "Main content area background"
+    },
+    {
+      "hex": "#0d9488",
+      "usage": "Brand logo background, 'Invite teammates' button, active navigation icon/text"
+    },
+    {
+      "hex": "#f0fdf4",
+      "usage": "Active status badge background"
+    },
+    {
+      "hex": "#10b981",
+      "usage": "Active status badge text, positive percentage trends"
+    },
+    {
+      "hex": "#fef3c7",
+      "usage": "Trial status badge background"
+    },
+    {
+      "hex": "#d97706",
+      "usage": "Trial status badge text"
+    },
+    {
+      "hex": "#ef4444",
+      "usage": "Negative percentage trend"
+    },
+    {
+      "hex": "#111827",
+      "usage": "Primary headings and table text"
+    },
+    {
+      "hex": "#6b7280",
+      "usage": "Subtitles, secondary labels, and table headers"
+    },
+    {
+      "hex": "#f0fdfa",
+      "usage": "Active navigation item background"
+    },
+    {
+      "hex": "#e5e7eb",
+      "usage": "Card and table borders"
+    }
+  ],
+  "typography": [
+    {
+      "role": "Page Title",
+      "size_px": 28,
+      "weight": 700,
+      "line_height_px": 36,
+      "family_hint": "sans-serif"
+    },
+    {
+      "role": "Section Title / Table Header",
+      "size_px": 16,
+      "weight": 600,
+      "line_height_px": 24,
+      "family_hint": "sans-serif"
+    },
+    {
+      "role": "Metric Value",
+      "size_px": 28,
+      "weight": 700,
+      "line_height_px": 36,
+      "family_hint": "sans-serif"
+    },
+    {
+      "role": "Body / Table Text",
+      "size_px": 14,
+      "weight": 400,
+      "line_height_px": 20,
+      "family_hint": "sans-serif"
+    },
+    {
+      "role": "Subtitle / Small Label",
+      "size_px": 12,
+      "weight": 500,
+      "line_height_px": 16,
+      "family_hint": "sans-serif"
+    }
+  ],
+  "spacing_and_shape": "Generous padding inside cards (24px), rounded corners on cards (border-radius 12px) and pill buttons (border-radius 9999px), with clean light grey borders.",
+  "icons": [
+    "house outline",
+    "bar chart outline",
+    "users outline",
+    "gear outline",
+    "arrow pointing up right",
+    "arrow pointing down right"
+  ],
+  "ambiguities": [],
+  "questions": []
+}
