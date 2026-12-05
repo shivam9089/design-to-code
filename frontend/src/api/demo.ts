@@ -1,3 +1,4 @@
+import { recordingFile, STATIC } from '../static/staticApi.ts'
 import { ensureOk, type Viewport } from './runs.ts'
 
 export type DemoInfo = {
@@ -37,7 +38,8 @@ export async function listRecordings(): Promise<Recording[]> {
   return (await (await ensureOk(await fetch('/api/recordings'))).json()) as Recording[]
 }
 
-export const recordingAssetUrl = (slug: string, name: string) => `/api/recordings/${slug}/assets/${name}`
+export const recordingAssetUrl = (slug: string, name: string) =>
+  STATIC ? recordingFile(slug, name) : `/api/recordings/${slug}/assets/${name}`
 
 export async function replayRecording(slug: string, speed?: number): Promise<{ run_id: string }> {
   const res = await ensureOk(

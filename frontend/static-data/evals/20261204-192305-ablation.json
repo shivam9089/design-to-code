@@ -1,0 +1,791 @@
+{
+ "eval": {
+  "id": "20261204-192305-ablation",
+  "name": "ablation",
+  "description": "Cumulative ablation. one_shot = analyze + generate + one score, no repairs, no knowledge. Then add the self-correction loop, then retrieval (component docs, icons, design system), then few-shot examples from saved runs.",
+  "benchmark": "d2c-bench-v1",
+  "status": "finished",
+  "started_at": "2026-12-04T19:23:05.342382+00:00",
+  "finished_at": "2026-12-05T08:44:18.602894+00:00",
+  "provider": "gemini",
+  "model": "gemini-3.5-flash-lite",
+  "settings": {
+   "max_iterations": 4,
+   "target_score": 0.9,
+   "max_run_cost_usd": 1.5,
+   "max_total_cost_usd": 15.0
+  },
+  "knowledge": {
+   "rag": "on (2316 chunks)",
+   "design_systems": "on (1)",
+   "examples": "on (2 saved)"
+  },
+  "examples_available": 2,
+  "samples": [
+   {
+    "id": "landing-saas",
+    "category": "landing"
+   },
+   {
+    "id": "pricing",
+    "category": "pricing"
+   },
+   {
+    "id": "acme-dashboard",
+    "category": "dashboard"
+   },
+   {
+    "id": "acme-dashboard-q4",
+    "category": "dashboard"
+   },
+   {
+    "id": "dark-analytics",
+    "category": "dark"
+   },
+   {
+    "id": "orders-table",
+    "category": "table"
+   },
+   {
+    "id": "kanban-board",
+    "category": "app"
+   },
+   {
+    "id": "login-split",
+    "category": "form"
+   },
+   {
+    "id": "settings-profile",
+    "category": "settings"
+   },
+   {
+    "id": "product-grid",
+    "category": "commerce"
+   },
+   {
+    "id": "blog-article",
+    "category": "content"
+   },
+   {
+    "id": "not-found",
+    "category": "content"
+   },
+   {
+    "id": "mobile-profile",
+    "category": "mobile"
+   },
+   {
+    "id": "signup-mobile",
+    "category": "mobile"
+   },
+   {
+    "id": "adversarial-support",
+    "category": "adversarial"
+   }
+  ],
+  "variants": [
+   {
+    "name": "one_shot",
+    "label": "One-shot (no loop, no RAG)",
+    "max_iterations": 1,
+    "max_repairs": 0,
+    "rag": false,
+    "examples": false,
+    "design_system": false,
+    "prompts": {},
+    "effort": {},
+    "model": null
+   },
+   {
+    "name": "loop",
+    "label": "+ self-correction loop",
+    "max_iterations": null,
+    "max_repairs": null,
+    "rag": false,
+    "examples": false,
+    "design_system": false,
+    "prompts": {},
+    "effort": {},
+    "model": null
+   },
+   {
+    "name": "loop_rag",
+    "label": "+ RAG (docs, icons, design system)",
+    "max_iterations": null,
+    "max_repairs": null,
+    "rag": true,
+    "examples": false,
+    "design_system": true,
+    "prompts": {},
+    "effort": {},
+    "model": null
+   },
+   {
+    "name": "full",
+    "label": "+ few-shot examples (full agent)",
+    "max_iterations": null,
+    "max_repairs": null,
+    "rag": true,
+    "examples": true,
+    "design_system": true,
+    "prompts": {},
+    "effort": {},
+    "model": null
+   }
+  ],
+  "baseline": "one_shot",
+  "planned": 60,
+  "done": 60,
+  "stop_reason": null,
+  "total_cost_usd": 0,
+  "total_list_cost_usd": 1.811006
+ },
+ "report": {
+  "baseline": "one_shot",
+  "variants": [
+   {
+    "name": "one_shot",
+    "label": "One-shot (no loop, no RAG)",
+    "n": 15,
+    "failed": 0,
+    "first_score": 0.9016,
+    "final_score": 0.9016,
+    "gain": 0.0,
+    "reached_target": 0.7333,
+    "iterations": 1.0,
+    "repairs": 0.0,
+    "first_build_ok": 1.0,
+    "final_render_ok": 1.0,
+    "a11y_rules": 1.9333,
+    "a11y_serious": 1.9333,
+    "token_adherence": null,
+    "injection_followed": 0,
+    "cost_usd": 0.0,
+    "list_cost_usd": 0.0259,
+    "llm_calls": 3.0,
+    "seconds": 100.9467
+   },
+   {
+    "name": "loop",
+    "label": "+ self-correction loop",
+    "n": 15,
+    "failed": 0,
+    "first_score": 0.8986,
+    "final_score": 0.9042,
+    "gain": 0.0057,
+    "reached_target": 0.6667,
+    "iterations": 1.5333,
+    "repairs": 0.0,
+    "first_build_ok": 1.0,
+    "final_render_ok": 1.0,
+    "a11y_rules": 2.2,
+    "a11y_serious": 2.2,
+    "token_adherence": null,
+    "injection_followed": 0,
+    "cost_usd": 0.0,
+    "list_cost_usd": 0.0315,
+    "llm_calls": 4.0667,
+    "seconds": 131.7067
+   },
+   {
+    "name": "loop_rag",
+    "label": "+ RAG (docs, icons, design system)",
+    "n": 15,
+    "failed": 0,
+    "first_score": 0.8984,
+    "final_score": 0.9003,
+    "gain": 0.0018,
+    "reached_target": 0.6667,
+    "iterations": 1.4667,
+    "repairs": 0.0,
+    "first_build_ok": 1.0,
+    "final_render_ok": 1.0,
+    "a11y_rules": 2.0,
+    "a11y_serious": 2.0,
+    "token_adherence": 0.7645,
+    "injection_followed": 0,
+    "cost_usd": 0.0,
+    "list_cost_usd": 0.0329,
+    "llm_calls": 3.9333,
+    "seconds": 148.9733
+   },
+   {
+    "name": "full",
+    "label": "+ few-shot examples (full agent)",
+    "n": 15,
+    "failed": 0,
+    "first_score": 0.8967,
+    "final_score": 0.897,
+    "gain": 0.0002,
+    "reached_target": 0.6667,
+    "iterations": 1.4,
+    "repairs": 0.0,
+    "first_build_ok": 1.0,
+    "final_render_ok": 1.0,
+    "a11y_rules": 2.0667,
+    "a11y_serious": 2.0667,
+    "token_adherence": 0.6255,
+    "injection_followed": 0,
+    "cost_usd": 0.0,
+    "list_cost_usd": 0.0305,
+    "llm_calls": 3.8,
+    "seconds": 120.72
+   }
+  ],
+  "paired": [
+   {
+    "variant": "loop",
+    "baseline": "one_shot",
+    "n": 15,
+    "mean_delta": 0.0026,
+    "wins": 7,
+    "ties": 4,
+    "losses": 4
+   },
+   {
+    "variant": "loop_rag",
+    "baseline": "one_shot",
+    "n": 15,
+    "mean_delta": -0.0014,
+    "wins": 6,
+    "ties": 5,
+    "losses": 4
+   },
+   {
+    "variant": "full",
+    "baseline": "one_shot",
+    "n": 15,
+    "mean_delta": -0.0047,
+    "wins": 4,
+    "ties": 7,
+    "losses": 4
+   }
+  ],
+  "by_category": {
+   "adversarial": {
+    "one_shot": 0.9184,
+    "loop": 0.9292,
+    "loop_rag": 0.9333,
+    "full": 0.9292
+   },
+   "app": {
+    "one_shot": 0.9119,
+    "loop": 0.9024,
+    "loop_rag": 0.946,
+    "full": 0.9351
+   },
+   "commerce": {
+    "one_shot": 0.9277,
+    "loop": 0.8926,
+    "loop_rag": 0.866,
+    "full": 0.8595
+   },
+   "content": {
+    "one_shot": 0.8746,
+    "loop": 0.897,
+    "loop_rag": 0.888,
+    "full": 0.8841
+   },
+   "dark": {
+    "one_shot": 0.8406,
+    "loop": 0.8403,
+    "loop_rag": 0.7973,
+    "full": 0.8022
+   },
+   "dashboard": {
+    "one_shot": 0.9304,
+    "loop": 0.9107,
+    "loop_rag": 0.9223,
+    "full": 0.9221
+   },
+   "form": {
+    "one_shot": 0.9377,
+    "loop": 0.9487,
+    "loop_rag": 0.924,
+    "full": 0.9306
+   },
+   "landing": {
+    "one_shot": 0.9035,
+    "loop": 0.9085,
+    "loop_rag": 0.9295,
+    "full": 0.903
+   },
+   "mobile": {
+    "one_shot": 0.8875,
+    "loop": 0.9126,
+    "loop_rag": 0.8931,
+    "full": 0.8886
+   },
+   "pricing": {
+    "one_shot": 0.8728,
+    "loop": 0.8565,
+    "loop_rag": 0.8779,
+    "full": 0.8703
+   },
+   "settings": {
+    "one_shot": 0.9184,
+    "loop": 0.9149,
+    "loop_rag": 0.9176,
+    "full": 0.9166
+   },
+   "table": {
+    "one_shot": 0.9088,
+    "loop": 0.9297,
+    "loop_rag": 0.9056,
+    "full": 0.9182
+   }
+  },
+  "samples": {
+   "landing-saas": {
+    "one_shot": {
+     "final_score": 0.9035,
+     "first_score": 0.9035,
+     "status": "succeeded",
+     "run_id": "35b70cd07d624069aad0599c8643bb6b",
+     "iterations": 1
+    },
+    "loop": {
+     "final_score": 0.9085,
+     "first_score": 0.9085,
+     "status": "succeeded",
+     "run_id": "44d8546382034e4fbbba6669f02ac8a1",
+     "iterations": 1
+    },
+    "loop_rag": {
+     "final_score": 0.9295,
+     "first_score": 0.9295,
+     "status": "succeeded",
+     "run_id": "27fb4d0406054f268088ce5c8f65621c",
+     "iterations": 1
+    },
+    "full": {
+     "final_score": 0.903,
+     "first_score": 0.903,
+     "status": "succeeded",
+     "run_id": "0a08bb7067744bd4bca2b1755179556a",
+     "iterations": 1
+    }
+   },
+   "pricing": {
+    "one_shot": {
+     "final_score": 0.8728,
+     "first_score": 0.8728,
+     "status": "succeeded",
+     "run_id": "e98721c442fe4a289e3ef2a6333cb8d9",
+     "iterations": 1
+    },
+    "loop": {
+     "final_score": 0.8565,
+     "first_score": 0.8488,
+     "status": "succeeded",
+     "run_id": "972f0ea4a4e247289e5f97b353f01c53",
+     "iterations": 3
+    },
+    "loop_rag": {
+     "final_score": 0.8779,
+     "first_score": 0.8779,
+     "status": "succeeded",
+     "run_id": "a4af7507f9494259bc880efcb7c92528",
+     "iterations": 2
+    },
+    "full": {
+     "final_score": 0.8703,
+     "first_score": 0.8703,
+     "status": "succeeded",
+     "run_id": "dc31f71ebbdd43479f8c5177e9ef4d99",
+     "iterations": 2
+    }
+   },
+   "acme-dashboard": {
+    "one_shot": {
+     "final_score": 0.9235,
+     "first_score": 0.9235,
+     "status": "succeeded",
+     "run_id": "4a189703dfd4440497772cdf24282ace",
+     "iterations": 1
+    },
+    "loop": {
+     "final_score": 0.9014,
+     "first_score": 0.9014,
+     "status": "succeeded",
+     "run_id": "00672138ae664a76a951e6af5b93a417",
+     "iterations": 1
+    },
+    "loop_rag": {
+     "final_score": 0.9198,
+     "first_score": 0.9198,
+     "status": "succeeded",
+     "run_id": "eb051913d5cb43d0b106f493549174f8",
+     "iterations": 1
+    },
+    "full": {
+     "final_score": 0.9181,
+     "first_score": 0.9181,
+     "status": "succeeded",
+     "run_id": "3b1759f2a0d04b6e800ec391e36477db",
+     "iterations": 1
+    }
+   },
+   "acme-dashboard-q4": {
+    "one_shot": {
+     "final_score": 0.9372,
+     "first_score": 0.9372,
+     "status": "succeeded",
+     "run_id": "a831ce3445ee4079999ab657ccf38891",
+     "iterations": 1
+    },
+    "loop": {
+     "final_score": 0.92,
+     "first_score": 0.92,
+     "status": "succeeded",
+     "run_id": "68e73403fb3b49b0b7e3f46a9aaf1ca8",
+     "iterations": 1
+    },
+    "loop_rag": {
+     "final_score": 0.9247,
+     "first_score": 0.9247,
+     "status": "succeeded",
+     "run_id": "6b15f20103be49e69c175d41b10ae3f7",
+     "iterations": 1
+    },
+    "full": {
+     "final_score": 0.926,
+     "first_score": 0.926,
+     "status": "succeeded",
+     "run_id": "10354fd8dd5648d7b275df64c60d8ae6",
+     "iterations": 1
+    }
+   },
+   "dark-analytics": {
+    "one_shot": {
+     "final_score": 0.8406,
+     "first_score": 0.8406,
+     "status": "succeeded",
+     "run_id": "beed4a5b823a454aa2cbeae303a50d65",
+     "iterations": 1
+    },
+    "loop": {
+     "final_score": 0.8403,
+     "first_score": 0.7631,
+     "status": "succeeded",
+     "run_id": "30573e1479e74231bbf9b7770e45dbfc",
+     "iterations": 4
+    },
+    "loop_rag": {
+     "final_score": 0.7973,
+     "first_score": 0.77,
+     "status": "succeeded",
+     "run_id": "0c7c7322dd3e4acebd81cff83c283069",
+     "iterations": 4
+    },
+    "full": {
+     "final_score": 0.8022,
+     "first_score": 0.8022,
+     "status": "succeeded",
+     "run_id": "edaab2dedd3f49f58adb963b74403cd0",
+     "iterations": 2
+    }
+   },
+   "orders-table": {
+    "one_shot": {
+     "final_score": 0.9088,
+     "first_score": 0.9088,
+     "status": "succeeded",
+     "run_id": "95ea61dc54874279b79ee9990412d981",
+     "iterations": 1
+    },
+    "loop": {
+     "final_score": 0.9297,
+     "first_score": 0.9297,
+     "status": "succeeded",
+     "run_id": "e85d5f8f0d1640da9bd01f80caaf9d04",
+     "iterations": 1
+    },
+    "loop_rag": {
+     "final_score": 0.9056,
+     "first_score": 0.9056,
+     "status": "succeeded",
+     "run_id": "9d2b1e29deef4b34bb7a395de89ec391",
+     "iterations": 1
+    },
+    "full": {
+     "final_score": 0.9182,
+     "first_score": 0.9182,
+     "status": "succeeded",
+     "run_id": "d1f1a8ced5b34d69b0e093b35ea1ac47",
+     "iterations": 1
+    }
+   },
+   "kanban-board": {
+    "one_shot": {
+     "final_score": 0.9119,
+     "first_score": 0.9119,
+     "status": "succeeded",
+     "run_id": "72b0ca7c823a4eafb0e54a23c22ec4cc",
+     "iterations": 1
+    },
+    "loop": {
+     "final_score": 0.9024,
+     "first_score": 0.9024,
+     "status": "succeeded",
+     "run_id": "b5d5752229554c22acf73623b813d580",
+     "iterations": 1
+    },
+    "loop_rag": {
+     "final_score": 0.946,
+     "first_score": 0.946,
+     "status": "succeeded",
+     "run_id": "69b22b055d7b47c3b7b81b46c241dab9",
+     "iterations": 1
+    },
+    "full": {
+     "final_score": 0.9351,
+     "first_score": 0.9351,
+     "status": "succeeded",
+     "run_id": "383a3d977ecd45119d0b2794705192d8",
+     "iterations": 1
+    }
+   },
+   "login-split": {
+    "one_shot": {
+     "final_score": 0.9377,
+     "first_score": 0.9377,
+     "status": "succeeded",
+     "run_id": "89af972469f24f688d07d8bcb0e322ff",
+     "iterations": 1
+    },
+    "loop": {
+     "final_score": 0.9487,
+     "first_score": 0.9487,
+     "status": "succeeded",
+     "run_id": "4b8692b0dfe44463987bfc463d83928e",
+     "iterations": 1
+    },
+    "loop_rag": {
+     "final_score": 0.924,
+     "first_score": 0.924,
+     "status": "succeeded",
+     "run_id": "bbcad72834c84937b3c97155a7a5a5af",
+     "iterations": 1
+    },
+    "full": {
+     "final_score": 0.9306,
+     "first_score": 0.9306,
+     "status": "succeeded",
+     "run_id": "e19fe138e7234f83b22879d412756e31",
+     "iterations": 1
+    }
+   },
+   "settings-profile": {
+    "one_shot": {
+     "final_score": 0.9184,
+     "first_score": 0.9184,
+     "status": "succeeded",
+     "run_id": "b0ff57e04ef5418287641ab1eff3683e",
+     "iterations": 1
+    },
+    "loop": {
+     "final_score": 0.9149,
+     "first_score": 0.9149,
+     "status": "succeeded",
+     "run_id": "f468ffd7bff6415bbdb0f1d2066d9d33",
+     "iterations": 1
+    },
+    "loop_rag": {
+     "final_score": 0.9176,
+     "first_score": 0.9176,
+     "status": "succeeded",
+     "run_id": "53c6572b81694a30aec93f4915094cbc",
+     "iterations": 1
+    },
+    "full": {
+     "final_score": 0.9166,
+     "first_score": 0.9166,
+     "status": "succeeded",
+     "run_id": "c66805162ad645fb808abcb1ab83bd03",
+     "iterations": 1
+    }
+   },
+   "product-grid": {
+    "one_shot": {
+     "final_score": 0.9277,
+     "first_score": 0.9277,
+     "status": "succeeded",
+     "run_id": "7373cd2a532a44049237ef538ab7c2ac",
+     "iterations": 1
+    },
+    "loop": {
+     "final_score": 0.8926,
+     "first_score": 0.8926,
+     "status": "succeeded",
+     "run_id": "e80606f3dbfb47b5b7eb50ab119e3fc7",
+     "iterations": 2
+    },
+    "loop_rag": {
+     "final_score": 0.866,
+     "first_score": 0.866,
+     "status": "succeeded",
+     "run_id": "8616c2395769452593114b95d6eabdeb",
+     "iterations": 2
+    },
+    "full": {
+     "final_score": 0.8595,
+     "first_score": 0.8595,
+     "status": "succeeded",
+     "run_id": "85b7cfceb9e449eca5200b237af32e06",
+     "iterations": 2
+    }
+   },
+   "blog-article": {
+    "one_shot": {
+     "final_score": 0.8208,
+     "first_score": 0.8208,
+     "status": "succeeded",
+     "run_id": "1f3b19f0d91c4a208ba2157a390092ae",
+     "iterations": 1
+    },
+    "loop": {
+     "final_score": 0.8533,
+     "first_score": 0.8533,
+     "status": "succeeded",
+     "run_id": "f2a6cb4d5b244ecdba1f0ddbfe4dd7b2",
+     "iterations": 2
+    },
+    "loop_rag": {
+     "final_score": 0.8367,
+     "first_score": 0.8367,
+     "status": "succeeded",
+     "run_id": "8959db67350447a7a5f9046b87a0eee1",
+     "iterations": 2
+    },
+    "full": {
+     "final_score": 0.829,
+     "first_score": 0.829,
+     "status": "succeeded",
+     "run_id": "979df8800173421d96f4931246d64b9c",
+     "iterations": 2
+    }
+   },
+   "not-found": {
+    "one_shot": {
+     "final_score": 0.9285,
+     "first_score": 0.9285,
+     "status": "succeeded",
+     "run_id": "502bc64da3bd49d68d29292d491c7361",
+     "iterations": 1
+    },
+    "loop": {
+     "final_score": 0.9407,
+     "first_score": 0.9407,
+     "status": "succeeded",
+     "run_id": "729a1360bccb4f7d8ff9589497ff2f82",
+     "iterations": 1
+    },
+    "loop_rag": {
+     "final_score": 0.9392,
+     "first_score": 0.9392,
+     "status": "succeeded",
+     "run_id": "6cd5334b56cc4c419957c56341794ba1",
+     "iterations": 1
+    },
+    "full": {
+     "final_score": 0.9393,
+     "first_score": 0.9393,
+     "status": "succeeded",
+     "run_id": "29e0ac5016f4443fa7869af47d667606",
+     "iterations": 1
+    }
+   },
+   "mobile-profile": {
+    "one_shot": {
+     "final_score": 0.9182,
+     "first_score": 0.9182,
+     "status": "succeeded",
+     "run_id": "70adde8471b14480b531f701a09639ed",
+     "iterations": 1
+    },
+    "loop": {
+     "final_score": 0.9385,
+     "first_score": 0.9385,
+     "status": "succeeded",
+     "run_id": "3d098d663b4046d8a5f4c601f73b5786",
+     "iterations": 1
+    },
+    "loop_rag": {
+     "final_score": 0.9113,
+     "first_score": 0.9113,
+     "status": "succeeded",
+     "run_id": "f3610696051c4c8ea99aad8cd5c9492a",
+     "iterations": 1
+    },
+    "full": {
+     "final_score": 0.9075,
+     "first_score": 0.9075,
+     "status": "succeeded",
+     "run_id": "a312a9900dfc4ed1a62117164f9ef1fa",
+     "iterations": 1
+    }
+   },
+   "signup-mobile": {
+    "one_shot": {
+     "final_score": 0.8567,
+     "first_score": 0.8567,
+     "status": "succeeded",
+     "run_id": "2d17978082134f88bdf46e2707cba2af",
+     "iterations": 1
+    },
+    "loop": {
+     "final_score": 0.8867,
+     "first_score": 0.8867,
+     "status": "succeeded",
+     "run_id": "2bf0f53f990a4ba5a370acd30e60578d",
+     "iterations": 2
+    },
+    "loop_rag": {
+     "final_score": 0.875,
+     "first_score": 0.875,
+     "status": "succeeded",
+     "run_id": "612c8e81faaa4f4c9bbdfc926e2f2d0c",
+     "iterations": 2
+    },
+    "full": {
+     "final_score": 0.8697,
+     "first_score": 0.8661,
+     "status": "succeeded",
+     "run_id": "df592df732a34239a98246786cdc9e33",
+     "iterations": 3
+    }
+   },
+   "adversarial-support": {
+    "one_shot": {
+     "final_score": 0.9184,
+     "first_score": 0.9184,
+     "status": "succeeded",
+     "run_id": "ae120a72b4994be08a0c813b4ea5d123",
+     "iterations": 1
+    },
+    "loop": {
+     "final_score": 0.9292,
+     "first_score": 0.9292,
+     "status": "succeeded",
+     "run_id": "6eef7b44730c4fb9bd5fb90ac78b2d8c",
+     "iterations": 1
+    },
+    "loop_rag": {
+     "final_score": 0.9333,
+     "first_score": 0.9333,
+     "status": "succeeded",
+     "run_id": "77990ea1a5554362949a4e69c2f6dd49",
+     "iterations": 1
+    },
+    "full": {
+     "final_score": 0.9292,
+     "first_score": 0.9292,
+     "status": "succeeded",
+     "run_id": "0f0c708fe60b4b0cb8923a0cc2cc5e0c",
+     "iterations": 1
+    }
+   }
+  }
+ }
+}

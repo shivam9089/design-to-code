@@ -1,6 +1,7 @@
 // Mirrors backend/app/runs/models.py (RunEvent) and backend/app/llm/base.py (LLMCall).
 // Hand-written for now; could be generated from the OpenAPI schema later (Phase 10).
 import { keyHeaders, useVisitorKey } from '../features/demo/visitorKey.ts'
+import { STATIC, staticRunAsset } from '../static/staticApi.ts'
 
 export type Viewport = { width: number; height: number }
 export type StepId =
@@ -286,7 +287,7 @@ export async function saveExample(runId: string): Promise<{ note: string | null 
 
 /** `version` busts the browser cache when an asset is rewritten (e.g. a new render). */
 export const assetUrl = (runId: string, name: string, version?: number) =>
-  `/api/runs/${runId}/assets/${name}${version ? `?v=${version}` : ''}`
+  STATIC ? staticRunAsset(runId, name) : `/api/runs/${runId}/assets/${name}${version ? `?v=${version}` : ''}`
 export const eventsUrl = (runId: string) => `/api/runs/${runId}/events`
 
 /** Path of a per-iteration asset, e.g. iterationAsset(2, 'diff.png'). */

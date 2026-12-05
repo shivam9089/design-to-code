@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { DemoInfo } from '../../api/demo.ts'
+import { REPO_URL, STATIC } from '../../static/staticApi.ts'
 import { maskKey, useVisitorKey } from './visitorKey.ts'
 
 const PROVIDER_LABELS: Record<string, string> = {
@@ -16,6 +17,29 @@ export function LiveAccess({ info }: { info: DemoInfo }) {
   const [open, setOpen] = useState(false)
 
   if (!info.byok && info.live) return null
+  if (STATIC) {
+    return (
+      <div className="rounded-xl border border-slate-200 p-4 text-sm text-slate-700">
+        <p>
+          A static demo: recorded runs of the agent, replayed in your browser. Nothing here calls a model.
+        </p>
+        <p className="mt-2 text-slate-600">
+          To convert your own screenshots, run it locally with your API key
+          {REPO_URL ? (
+            <>
+              {' '}
+              (
+              <a href={REPO_URL} className="text-indigo-700 underline">
+                source and setup
+              </a>
+              )
+            </>
+          ) : null}
+          .
+        </p>
+      </div>
+    )
+  }
   return (
     <div className="rounded-xl border border-slate-200 p-4 text-sm">
       {visitor ? (

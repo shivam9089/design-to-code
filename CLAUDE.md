@@ -26,6 +26,7 @@ A screenshot → React/Tailwind code agent. Python (FastAPI + LangGraph) backend
 - Evals: `make eval-smoke` / `make eval-ablation` (or `cd backend && uv run python -m app.evals.run --config ../data/benchmark/configs/<name>.yaml [--samples a,b] [--variants x] [--resume <eval_id> --retry-failed] [--dry-run]`); results in `data/evals/<eval_id>/report.md` and the app's Evals page (`#evals`). `EVAL_ENV` in the Makefile pins one Gemini model without fallbacks.
 - Benchmark screenshots: `data/benchmark/designs/*.tsx` → `cd renderer && npm run snapshot -- ../data/benchmark/designs/<id>.tsx 1280 800 ../data/benchmark/<id>.png`
 - Demo recordings: `cd backend && uv run python -m app.demo.record <run_id> --slug <slug> --title "…" [--description …] [--overwrite]` (sample/public designs only; committed in `data/recordings/`) · `--list`
+- Static demo site (GitHub Pages, `.github/workflows/pages.yml`): `cd frontend && npm run build:static` → `dist-static/` (frontend with `VITE_STATIC=true` + `data/recordings/` + `frontend/static-data/`); refresh the eval snapshot with `cd backend && uv run python -m app.demo.static_site`; the in-browser stand-in for /api is `frontend/src/static/staticApi.ts`
 - Public demo setup (replays + BYOK, no server key): `make demo-up` (`docker-compose.demo.yml`); back to normal: `docker compose up -d backend`
 - Langfuse (self-hosted traces): `make langfuse-up` → http://localhost:3000 (login in `infra/langfuse/.env`); the backend traces when `LANGFUSE_PUBLIC_KEY`/`LANGFUSE_SECRET_KEY` are in `.env`
 

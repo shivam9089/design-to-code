@@ -1,3 +1,4 @@
+import { STATIC } from '../../static/staticApi.ts'
 import { useRunStore } from './runStore.ts'
 
 /** Download the best version as a runnable Vite + React + Tailwind project. */
@@ -6,7 +7,7 @@ export function ExportCode() {
   const status = useRunStore((s) => s.status)
   const bestScore = useRunStore((s) => s.bestScore)
   const finished = runId !== null && bestScore !== null && (status === 'succeeded' || status === 'completed_with_errors')
-  if (!finished) return null
+  if (!finished || STATIC) return null // the static demo has no server to build the project
   return (
     <div className="rounded-xl border border-slate-200 p-4 text-sm">
       <a

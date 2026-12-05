@@ -5,7 +5,7 @@
 
 ## Current status
 
-- **Current phase:** Phase 10 🟡 in progress: export + README done; deploy (target not chosen yet) and the demo video remain. Phase 9 is built and tested with fakes, not run live (no OpenAI key).
+- **Current phase:** Phase 10 🟡 in progress: export, README and a free static demo site (GitHub Pages) done; enabling Pages on the repo (user) and the demo video remain; a live server deploy is optional. Phase 9 is built and tested with fakes, not run live (no OpenAI key).
 - **Next step:** see "Next up" below
 - **Blockers:**
   - None for local work. OrbStack installed 2026-12-03 (Docker 29.8.2, Compose 5.5.0); pgvector 0.8.7 is enabled in the `d2c` database.
@@ -25,7 +25,7 @@
 | 7. Evals and observability | ✅ done (ablation on Gemini flash-lite; Claude run pending a key) |
 | 8. Demo mode (replay) + BYOK | ✅ done |
 | 9. OpenAI adapter | 🟡 built, tested with fakes; live run + comparison table need OpenAI/Anthropic keys |
-| 10. Polish and ship | 🟡 export + README done; deploy and demo video to do |
+| 10. Polish and ship | 🟡 export, README, static Pages demo done; demo video to do |
 
 ### Phase 0 tasks
 
@@ -219,9 +219,11 @@ Honest reading: on this model and a 0.90 target, nothing beats one-shot beyond n
 - [x] Export: renderer `POST /export` (0.7.0) builds a standalone Vite 8 + React 19 + Tailwind v4 project from the generated files: one esbuild pass with the metafile picks only the vendored shadcn/ui files and npm packages the code uses (versions from the renderer's package.json); theme CSS + design-system tokens in `src/index.css`, DS components in `src/ds/`. Same import policy as rendering (422 on violations).
 - [x] Backend `GET /api/runs/{id}/export` → zip named after the run (recording title for replays), `?format=json`; 409 while running; DS files/tokens added when the run used one. UI: "Download code (.zip)" after a run finishes.
 - [x] README rewritten: diagrams (Mermaid), results tables, failure modes, quick start, providers/cost
-- [ ] Deploy (target to decide: Vercel + Fly/Railway, or one VPS with Compose)
+- [x] Free deploy: static replay site on GitHub Pages. `npm run build:static` builds the frontend with `VITE_STATIC=true`; `src/static/staticApi.ts` answers /api from site files (recordings list, eval snapshot) and replaces EventSource with an in-browser player (recorded gaps ÷ 2, capped at 1.5 s). Replay run ids encode the slug (reload-safe); a recording's source run id (eval matrix links) plays that recording; other runs show "not part of the static demo". Library/status/export/upload hidden. Workflow `.github/workflows/pages.yml` (checkout v7, setup-node v7, configure-pages v6, upload-pages-artifact v5, deploy-pages v5). Eval snapshot: `python -m app.demo.static_site` → `frontend/static-data/` (committed, 18 KB). Site ≈ 9.5 MB. Verified in Chrome under a `/design-to-code-agent/` sub-path: gallery, replay with streaming code / preview / diff, Evals page, unknown and source run links; no console errors. Normal build carries no static code.
+- [ ] Enable Pages: repo Settings → Pages → Source "GitHub Actions" (user)
+- [ ] Optional live server: Oracle Always Free VM (2 OCPU / 12 GB Arm) with `docker-compose.demo.yml`, or Cloudflare Tunnel from the Mac
 - [ ] 2–3 minute demo video (user records; replay mode makes it reproducible)
-- [x] Tests: 201 backend (+4), 29 renderer (+3), 36 frontend (+1)
+- [x] Tests: 201 backend (+4), 29 renderer (+3), 39 frontend (+4)
 
 **Live:** replayed the acme design-system dashboard, downloaded the zip (button + 3 DS components + tokens, 8.8 KB), `npm install && npm run build` succeeded (118 packages, Vite 8), token utilities (`bg-sand-50`, `text-ink-900`) present in the CSS, and `vite preview` in Chrome looked like the original screenshot.
 
@@ -265,6 +267,7 @@ Honest reading: on this model and a 0.90 target, nothing beats one-shot beyond n
 | 2026-12-05 | A replay is a normal run record (`replay_of`) fed by a timed re-publish of the recorded events, so the UI has no replay-specific code paths besides a banner; assets come from the recording, nothing is copied. |
 | 2026-12-05 | BYOK keys are not kept while a run waits for the user; the browser re-sends the key on resume. Keys are never stored server-side, even in memory beyond the active task. |
 | 2026-12-05 | Visitors may pick Gemini too (not just Anthropic), since the adapter exists; OpenAI joins in Phase 9. |
+| 2026-12-05 | Free deploy = static replay site on GitHub Pages: free tiers that fit the full stack (Chromium + local models) were unreliable in 2026 (HF Spaces free CPU reportedly restricted, Oracle A1 halved). A live server stays optional. |
 | 2026-12-05 | Phase 9: OpenAI default `gpt-6.2-sol` (balanced, priced like Sonnet 5.5) rather than the flagship Astra (2× Opus prices); Astra is a BYOK and benchmark option. Structured outputs through the SDK's `text_format` parsing instead of a hand-built strict schema. No explicit prompt-cache breakpoints (automatic caching), since they can't be checked without a key. |
 | 2026-12-02 | Gemini adapter uses the SDK's Interactions API (`client.aio.interactions.create`, google-genai 3.6.1), the API Google's docs now use. Free-tier calls are costed at $0; Google may use free-tier content, so only sample designs go there. |
 
@@ -330,6 +333,6 @@ Honest reading: on this model and a 0.90 target, nothing beats one-shot beyond n
 - Tests: 201 backend, 29 renderer, 36 frontend; ruff/lint/build clean. Containers rebuilt (renderer 0.7.0).
 
 ## Next up
-1. Choose the deploy target, then deploy (public demo = `docker-compose.demo.yml` settings).
+1. Enable GitHub Pages (Source: GitHub Actions); the site is https://shivam9089.github.io/design-to-code/. Record the demo video from it.
 2. With an OpenAI key: one live run (`LLM_PROVIDER=openai`, a sample design), then `providers.yaml` with the keys available.
 3. Later, with an Anthropic key: re-run `make eval-ablation` on Claude Opus 5.5 with 3 repeats per cell and a 0.95 target; wire the CI smoke eval.

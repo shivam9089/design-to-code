@@ -8,7 +8,9 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "build:static": "tsc -b && vite build --mode static",
+    "preview:static": "vite preview --mode static --outDir dist-static"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.4",

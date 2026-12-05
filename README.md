@@ -10,7 +10,10 @@ hybrid RAG (pgvector + full-text + reranker) over component docs, design systems
 visual diff (SSIM + pixel + LLM critique) · human-in-the-loop interrupts · eval harness with
 ablations · Langfuse traces · replay demo + bring-your-own-key.
 
-> Status: the agent, evals, demo mode and export are built; deployment is next. Benchmarks so
+**[▶ Live demo](https://shivam9089.github.io/design-to-code/)**: recorded runs of the agent,
+replayed in your browser (static site on GitHub Pages; no backend, no keys).
+
+> Status: the agent, evals, demo mode and export are built. Benchmarks so
 > far ran on Gemini flash-lite (free tier); the Claude/GPT comparison is ready to run once keys
 > are added. See [`PROGRESS.md`](PROGRESS.md).
 
@@ -98,6 +101,7 @@ open http://localhost:5173
 ```
 
 - **Public-demo mode** (replays + bring your own key, no server key): `make demo-up`
+- **Static demo** (what GitHub Pages serves): `cd frontend && npm run build:static && npm run preview:static`
 - **Traces:** `make langfuse-up` → http://localhost:3000 (login in `infra/langfuse/.env`)
 - **Benchmarks:** `make eval-smoke` / `make eval-ablation` → the app's **Evals** page
 
