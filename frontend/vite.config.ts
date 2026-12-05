@@ -33,6 +33,8 @@ export default defineConfig(({ mode }) => {
   return {
     // Relative paths, so the site works under https://<user>.github.io/<repo>/.
     base: isStatic ? './' : '/',
+    // Static demo switch, set here rather than in a .env file (.env.* files are gitignored).
+    define: isStatic ? { 'import.meta.env.VITE_STATIC': JSON.stringify('true') } : {},
     build: { outDir },
     plugins: [react(), tailwindcss(), ...(isStatic ? [staticDemoFiles(outDir)] : [])],
     server: {
