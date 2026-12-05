@@ -138,5 +138,6 @@ prompts and images, so use sample or public designs there.
 
 ## Repository
 
+- [`docs/PROJECT_GUIDE.md`](docs/PROJECT_GUIDE.md): plain-language guide (how it works, the stack, running it, explaining it)
 - [`PLAN.md`](PLAN.md): design, decisions, milestones · [`PROGRESS.md`](PROGRESS.md): what was built, live checks, known limits · [`CLAUDE.md`](CLAUDE.md): commands and code map
 - `data/benchmark/`: benchmark screens + eval configs · `data/recordings/`: demo recordings · `data/eval/`: results
