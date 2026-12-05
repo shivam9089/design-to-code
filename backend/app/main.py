@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
 from app.agent.checkpoint import open_checkpointer
-from app.api import demo, design_systems, evals, examples, health, runs
+from app.api import demo, design_systems, evals, examples, export, health, runs
 from app.core import redact
 from app.core.config import get_settings
 from app.core.ratelimit import RateLimiter
@@ -66,6 +66,7 @@ def create_app() -> FastAPI:
     app.include_router(examples.router, prefix="/api", tags=["examples"])
     app.include_router(evals.router, prefix="/api", tags=["evals"])
     app.include_router(demo.router, prefix="/api", tags=["demo"])
+    app.include_router(export.router, prefix="/api", tags=["export"])
     return app
 
 

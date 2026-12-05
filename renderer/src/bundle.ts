@@ -129,8 +129,12 @@ function toBuildErrors(messages: esbuild.Message[]): BuildError[] {
   }));
 }
 
-/** Bundles the generated files (+ React) into one browser IIFE. Never touches the filesystem. */
-export async function bundle(rawFiles: GeneratedFiles): Promise<BundleResult> {
+type BuiltWithMeta = { ok: true; js: string; files: GeneratedFiles; metafile: esbuild.Metafile };
+
+async function build(
+  rawFiles: GeneratedFiles,
+  metafile: boolean,
+): Promise<BuiltWithMeta | { ok: false; errors: BuildError[] }> {
   const policyErrors = validateFiles(rawFiles);
   if (policyErrors.length > 0) {
     return { ok: false, errors: policyErrors.map((message) => ({ message })) };
@@ -152,14 +156,27 @@ export async function bundle(rawFiles: GeneratedFiles): Promise<BundleResult> {
       target: "es2020",
       jsx: "automatic",
       minify: true,
+      metafile,
+      absWorkingDir: PKG_ROOT, // metafile paths are relative to this
       logLevel: "silent",
       define: { "process.env.NODE_ENV": '"production"' },
       plugins: [virtualFilesPlugin(files)],
     });
-    return { ok: true, js: result.outputFiles[0]!.text };
+    return { ok: true, js: result.outputFiles[0]!.text, files, metafile: result.metafile ?? { inputs: {}, outputs: {} } };
   } catch (err) {
     const failure = err as esbuild.BuildFailure;
     if (Array.isArray(failure.errors)) return { ok: false, errors: toBuildErrors(failure.errors) };
     return { ok: false, errors: [{ message: String(err) }] };
   }
+}
+
+/** Bundles the generated files (+ React) into one browser IIFE. Never touches the filesystem. */
+export async function bundle(rawFiles: GeneratedFiles): Promise<BundleResult> {
+  const result = await build(rawFiles, false);
+  return result.ok ? { ok: true, js: result.js } : result;
+}
+
+/** The same build, plus the files as normalized and esbuild's list of every input it used. */
+export function bundleWithMeta(rawFiles: GeneratedFiles) {
+  return build(rawFiles, true);
 }

@@ -97,6 +97,19 @@ class RendererClient:
         )
         return DiffResult.model_validate(data)
 
+    async def export(
+        self, files: dict[str, str], *, theme_css: str | None = None, title: str | None = None
+    ) -> dict[str, str]:
+        """The files as a standalone Vite project (path → text). RendererError if they don't
+        build (the renderer answers 422 with the build errors)."""
+        payload: dict[str, Any] = {"files": files}
+        if theme_css:
+            payload["theme_css"] = theme_css
+        if title:
+            payload["title"] = title[:120]
+        data = await self._post("/export", payload)
+        return data["files"]
+
     async def _post(self, path: str, payload: dict[str, Any]) -> Any:
         try:
             async with httpx.AsyncClient(timeout=self._timeout) as client:

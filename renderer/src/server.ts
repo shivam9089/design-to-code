@@ -1,11 +1,12 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import { type BuildError, bundle } from "./bundle.js";
 import { type DiffResult, diffImages } from "./diff.js";
+import { exportProject } from "./export.js";
 import { MAX_THEME_CSS, buildHtml, checkThemeCss } from "./html.js";
 import type { GeneratedFiles } from "./policy.js";
 import { type A11yResult, closeBrowser, screenshot, type Viewport } from "./screenshot.js";
 
-export const VERSION = "0.6.0";
+export const VERSION = "0.7.0";
 
 type RenderBody = { files: GeneratedFiles; viewport: Viewport; theme_css?: string; a11y?: boolean };
 
@@ -19,6 +20,21 @@ export type RenderResponse = {
   /** axe-core results when the request asked for them (`a11y: true`) and the page rendered. */
   a11y: A11yResult | null;
 };
+
+type ExportBody = { files: GeneratedFiles; theme_css?: string; title?: string };
+
+const exportSchema = {
+  body: {
+    type: "object",
+    required: ["files"],
+    additionalProperties: false,
+    properties: {
+      files: { type: "object", additionalProperties: { type: "string" } },
+      theme_css: { type: "string", maxLength: MAX_THEME_CSS },
+      title: { type: "string", maxLength: 120 },
+    },
+  },
+} as const;
 
 type DiffBody = { original_png_b64: string; render_png_b64: string };
 
@@ -65,6 +81,8 @@ const renderSchema = {
  *   Build and runtime errors come back as data (HTTP 200), so the agent can repair them.
  * - POST /diff: compare the original screenshot with a render (pixel score, SSIM, heatmap,
  *   worst regions).
+ * - POST /export: the generated files as a standalone Vite + React + Tailwind project
+ *   (only the vendored components and packages the code uses). Build errors → 422.
  */
 export function buildServer(opts: { logger?: boolean } = {}): FastifyInstance {
   const app = Fastify({ logger: opts.logger ?? false, bodyLimit: 20 * 1024 * 1024 });
@@ -73,7 +91,7 @@ export function buildServer(opts: { logger?: boolean } = {}): FastifyInstance {
     status: "ok" as const,
     service: "renderer",
     version: VERSION,
-    capabilities: ["render", "diff", "shadcn-ui", "lucide-react", "theme-css", "a11y"],
+    capabilities: ["render", "diff", "shadcn-ui", "lucide-react", "theme-css", "a11y", "export"],
   }));
 
   app.post<{ Body: RenderBody }>("/render", { schema: renderSchema }, async (req) => {
@@ -116,6 +134,17 @@ export function buildServer(opts: { logger?: boolean } = {}): FastifyInstance {
       timings: { bundle_ms: bundleMs, render_ms: shot.renderMs },
       a11y: shot.a11y,
     } satisfies RenderResponse;
+  });
+
+  app.post<{ Body: ExportBody }>("/export", { schema: exportSchema }, async (req, reply) => {
+    const themeError = checkThemeCss(req.body.theme_css ?? "");
+    if (themeError) return reply.code(422).send({ ok: false, errors: [{ message: themeError }] });
+    const result = await exportProject(req.body.files, {
+      themeCss: req.body.theme_css,
+      title: req.body.title,
+    });
+    if (!result.ok) return reply.code(422).send(result);
+    return result;
   });
 
   app.post<{ Body: DiffBody }>("/diff", { schema: diffSchema }, async (req, reply) => {

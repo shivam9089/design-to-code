@@ -167,3 +167,16 @@ describe('bring your own key', () => {
     expect(screen.queryByRole('button', { name: 'Try live with your key' })).not.toBeInTheDocument()
   })
 })
+
+describe('export', () => {
+  it('offers the zip once a run has finished', async () => {
+    const { ExportCode } = await import('../run/ExportCode.tsx')
+    useRunStore.getState().startRun(RUN)
+    const { container } = render(<ExportCode />)
+    expect(container).toBeEmptyDOMElement()
+    useRunStore.setState({ status: 'succeeded', bestScore: 0.9 })
+    cleanup()
+    render(<ExportCode />)
+    expect(screen.getByRole('link', { name: 'Download code (.zip)' })).toHaveAttribute('href', `/api/runs/${RUN}/export`)
+  })
+})

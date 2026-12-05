@@ -5,7 +5,7 @@
 
 ## Current status
 
-- **Current phase:** Phase 9 🟡 built and tested with fakes (OpenAI adapter, BYOK provider option, provider comparison config); not yet run live: there is no OpenAI key. Phase 10 (polish and ship) is next.
+- **Current phase:** Phase 10 🟡 in progress: export + README done; deploy (target not chosen yet) and the demo video remain. Phase 9 is built and tested with fakes, not run live (no OpenAI key).
 - **Next step:** see "Next up" below
 - **Blockers:**
   - None for local work. OrbStack installed 2026-12-03 (Docker 29.8.2, Compose 5.5.0); pgvector 0.8.7 is enabled in the `d2c` database.
@@ -25,7 +25,7 @@
 | 7. Evals and observability | ✅ done (ablation on Gemini flash-lite; Claude run pending a key) |
 | 8. Demo mode (replay) + BYOK | ✅ done |
 | 9. OpenAI adapter | 🟡 built, tested with fakes; live run + comparison table need OpenAI/Anthropic keys |
-| 10. Polish and ship | ⬜ |
+| 10. Polish and ship | 🟡 export + README done; deploy and demo video to do |
 
 ### Phase 0 tasks
 
@@ -214,6 +214,19 @@ Honest reading: on this model and a 0.90 target, nothing beats one-shot beyond n
 
 **Not done (needs keys):** a live OpenAI run (the acceptance criterion "same run works on either provider") and the comparison table. Untested live: whether every GPT-6 model accepts `reasoning.effort` = `max` and strict structured outputs as documented, and the real cache-hit rate.
 
+### Phase 10 tasks
+
+- [x] Export: renderer `POST /export` (0.7.0) builds a standalone Vite 8 + React 19 + Tailwind v4 project from the generated files: one esbuild pass with the metafile picks only the vendored shadcn/ui files and npm packages the code uses (versions from the renderer's package.json); theme CSS + design-system tokens in `src/index.css`, DS components in `src/ds/`. Same import policy as rendering (422 on violations).
+- [x] Backend `GET /api/runs/{id}/export` → zip named after the run (recording title for replays), `?format=json`; 409 while running; DS files/tokens added when the run used one. UI: "Download code (.zip)" after a run finishes.
+- [x] README rewritten: diagrams (Mermaid), results tables, failure modes, quick start, providers/cost
+- [ ] Deploy (target to decide: Vercel + Fly/Railway, or one VPS with Compose)
+- [ ] 2–3 minute demo video (user records; replay mode makes it reproducible)
+- [x] Tests: 201 backend (+4), 29 renderer (+3), 36 frontend (+1)
+
+**Live:** replayed the acme design-system dashboard, downloaded the zip (button + 3 DS components + tokens, 8.8 KB), `npm install && npm run build` succeeded (118 packages, Vite 8), token utilities (`bg-sand-50`, `text-ink-900`) present in the CSS, and `vite preview` in Chrome looked like the original screenshot.
+
+**Not done:** "Open in StackBlitz": its POST API documents only typescript / angular-cli / create-react-app / javascript templates, none for a Vite project, so it was left out rather than guessed.
+
 ## Decisions log
 
 | Date | Decision |
@@ -312,7 +325,11 @@ Honest reading: on this model and a 0.90 target, nothing beats one-shot beyond n
 - Built the OpenAI adapter, provider-aware eval variants and the comparison config (see Phase 9 tasks). Models and prices taken from OpenAI's docs. No live call (no key).
 - Tests: 197 backend, 26 renderer, 35 frontend; ruff/lint/build clean.
 
+### 2026-12-05: Session 4 (continued, Phase 10)
+- Built project export end to end and verified an exported project installs, builds and renders; rewrote the README.
+- Tests: 201 backend, 29 renderer, 36 frontend; ruff/lint/build clean. Containers rebuilt (renderer 0.7.0).
+
 ## Next up
-1. With an OpenAI key: one live run (`LLM_PROVIDER=openai`, a sample design), then `providers.yaml` with the keys available.
-2. Phase 10: polish and ship (export zip/StackBlitz, README with architecture diagram + results, demo video, deploy). See PLAN.md §17.
+1. Choose the deploy target, then deploy (public demo = `docker-compose.demo.yml` settings).
+2. With an OpenAI key: one live run (`LLM_PROVIDER=openai`, a sample design), then `providers.yaml` with the keys available.
 3. Later, with an Anthropic key: re-run `make eval-ablation` on Claude Opus 5.5 with 3 repeats per cell and a 0.95 target; wire the CI smoke eval.

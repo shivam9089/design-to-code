@@ -7,7 +7,7 @@ const require = createRequire(import.meta.url);
 const TAILWIND_BROWSER_JS = readFileSync(require.resolve("@tailwindcss/browser"), "utf8");
 
 /** shadcn/ui theme (CSS variables, color mapping, variants) for the vendored components. */
-const THEME_CSS = readFileSync(new URL("../ui/theme.css", import.meta.url), "utf8");
+export const THEME_CSS = readFileSync(new URL("../ui/theme.css", import.meta.url), "utf8");
 
 /** Prevents "</script>" inside inlined JS from closing the script tag early. */
 function inlineScript(js: string): string {

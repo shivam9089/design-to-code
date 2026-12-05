@@ -230,6 +230,10 @@ class FakeRenderer:
         self.requests: list[tuple[dict[str, str], Viewport]] = []
         self.diff_requests: list[tuple[bytes, bytes]] = []
 
+    async def export(self, files, *, theme_css=None, title=None):  # noqa: ANN001, ANN201
+        self.exported = {"files": files, "theme_css": theme_css, "title": title}
+        return {"package.json": "{}", **{f"src/{k}": v for k, v in files.items()}}
+
     async def render(
         self,
         files: dict[str, str],

@@ -12,6 +12,7 @@ import { ClarifyPanel } from '../hitl/ClarifyPanel.tsx'
 import { ReviewBar } from '../hitl/ReviewBar.tsx'
 import { Viewer } from '../viewer/Viewer.tsx'
 import { AgentSteps } from './AgentSteps.tsx'
+import { ExportCode } from './ExportCode.tsx'
 import { RunLinks } from './RunLinks.tsx'
 import { SaveExample } from './SaveExample.tsx'
 import { useRunStore } from './runStore.ts'
@@ -73,6 +74,7 @@ export function Workspace() {
           </p>
         )}
         <AgentSteps />
+        <ExportCode />
         <SaveExample />
         <RunLinks />
       </aside>
