@@ -109,7 +109,8 @@ class EvalResources:
     bus: EventBus
     renderer: RendererClient
     knowledge: Knowledge
-    provider_factory: Callable[[str | None], LLMProvider]  # model override → provider
+    # (model, provider) overrides of a variant → provider; None = the configured one
+    provider_factory: Callable[[str | None, str | None], LLMProvider]
 
 
 def new_eval_id(name: str) -> str:
@@ -143,8 +144,10 @@ class EvalRunner:
                 "Samples need a design system but those are off "
                 f"({k.status.get('design_systems')})."
             )
-        if not self.res.settings.server_key_configured:
-            raise EvalError(f"No API key for the '{self.res.settings.llm_provider}' provider.")
+        s = self.res.settings
+        for name in sorted({v.provider or s.llm_provider for v in variants}):
+            if not s.key_configured(name):
+                raise EvalError(f"No API key for the '{name}' provider ({name.upper()}_API_KEY).")
 
     async def _design_system(self, name: str) -> DesignSystem:
         """The bundled sample design system `name`, installed on first use."""
@@ -291,7 +294,7 @@ class EvalRunner:
         s, store = self.res.settings, self.res.store
         k = self.res.knowledge
         normalized = normalize_upload(bench.image_path(sample).read_bytes(), sample.viewport_width)
-        provider = self.res.provider_factory(variant.model)
+        provider = self.res.provider_factory(variant.model, variant.provider)
         ds = (
             await self._design_system(sample.design_system)
             if variant.design_system and sample.design_system

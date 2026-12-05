@@ -5,11 +5,11 @@
 
 ## Current status
 
-- **Current phase:** Phase 8 ✅ done (7 curated recordings + replay mode, bring-your-own-key live runs, per-IP limits, key redaction; verified in Docker with `make demo-up`). Phase 9 (OpenAI adapter) is next.
+- **Current phase:** Phase 9 🟡 built and tested with fakes (OpenAI adapter, BYOK provider option, provider comparison config); not yet run live: there is no OpenAI key. Phase 10 (polish and ship) is next.
 - **Next step:** see "Next up" below
 - **Blockers:**
   - None for local work. OrbStack installed 2026-12-03 (Docker 29.8.2, Compose 5.5.0); pgvector 0.8.7 is enabled in the `d2c` database.
-  - No `ANTHROPIC_API_KEY` (only needed later, for Claude benchmarks and demo recordings).
+  - No `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`: needed for the Claude/GPT live checks, the provider comparison (`providers.yaml`) and Opus demo recordings.
 
 ## Phase checklist
 
@@ -24,7 +24,7 @@
 | 6. Human-in-the-loop | ✅ done |
 | 7. Evals and observability | ✅ done (ablation on Gemini flash-lite; Claude run pending a key) |
 | 8. Demo mode (replay) + BYOK | ✅ done |
-| 9. OpenAI adapter | ⬜ |
+| 9. OpenAI adapter | 🟡 built, tested with fakes; live run + comparison table need OpenAI/Anthropic keys |
 | 10. Polish and ship | ⬜ |
 
 ### Phase 0 tasks
@@ -204,6 +204,16 @@ Honest reading: on this model and a 0.90 target, nothing beats one-shot beyond n
 
 **Known limits:** rate limits are in memory (one process; several replicas need Redis). Recordings come from Gemini flash-lite until a Claude key is available (re-record with Opus for the public demo). The design-system list is visible to visitors. Visitors' screenshots are kept in `data/runs/` like any run (needs a retention policy before a public deploy). A deployed image needs `data/recordings/` copied in (Compose mounts `./data`).
 
+### Phase 9 tasks
+
+- [x] `app/llm/openai_provider.py` (openai SDK 3.65, Responses API): `responses.stream`, structured outputs via `text_format=<pydantic model>` (all agent schemas pass the SDK's strict-schema conversion), text deltas streamed to the UI, screenshots as `input_image` data URLs (`detail: high`), `reasoning.effort` passed through (GPT-6 accepts low…max, our scale), `store: false`. Usage: cached input split out, reasoning tokens inside output. Refusal items / content filter → refusal; `max_output_tokens` → truncated; 5xx, timeouts, stream errors → unavailable; 429 `insufficient_quota` → key problem (no credit), other 429 → rate limit. Read timeout 300 s, so a silent stream can't hang a run.
+- [x] Models and prices (developers.openai.com pricing, 2026-12-05): `gpt-6.2-sol` default ($2 / $10, cached $0.10), `gpt-6.2-astra` ($8 / $40), `gpt-6.1-terra` ($1 / $5), `gpt-6-luna` ($0.10 / $0.50)
+- [x] `check_key()` via `models.retrieve`; BYOK: OpenAI in `BYOK_MODELS` and the "Try live" dialog
+- [x] Evals: variants take `provider` + `model`; the runner checks each provider's key up front; the report lists models per variant. `data/benchmark/configs/providers.yaml`: Opus 5.5, Sonnet 5.5, GPT-6.2 Sol, GPT-6.2 Astra, Gemini 3.8 Flash.
+- [x] Tests: 197 backend (+10 `test_openai.py`), 26 renderer, 35 frontend
+
+**Not done (needs keys):** a live OpenAI run (the acceptance criterion "same run works on either provider") and the comparison table. Untested live: whether every GPT-6 model accepts `reasoning.effort` = `max` and strict structured outputs as documented, and the real cache-hit rate.
+
 ## Decisions log
 
 | Date | Decision |
@@ -242,6 +252,7 @@ Honest reading: on this model and a 0.90 target, nothing beats one-shot beyond n
 | 2026-12-05 | A replay is a normal run record (`replay_of`) fed by a timed re-publish of the recorded events, so the UI has no replay-specific code paths besides a banner; assets come from the recording, nothing is copied. |
 | 2026-12-05 | BYOK keys are not kept while a run waits for the user; the browser re-sends the key on resume. Keys are never stored server-side, even in memory beyond the active task. |
 | 2026-12-05 | Visitors may pick Gemini too (not just Anthropic), since the adapter exists; OpenAI joins in Phase 9. |
+| 2026-12-05 | Phase 9: OpenAI default `gpt-6.2-sol` (balanced, priced like Sonnet 5.5) rather than the flagship Astra (2× Opus prices); Astra is a BYOK and benchmark option. Structured outputs through the SDK's `text_format` parsing instead of a hand-built strict schema. No explicit prompt-cache breakpoints (automatic caching), since they can't be checked without a key. |
 | 2026-12-02 | Gemini adapter uses the SDK's Interactions API (`client.aio.interactions.create`, google-genai 3.6.1), the API Google's docs now use. Free-tier calls are costed at $0; Google may use free-tier content, so only sample designs go there. |
 
 ## Session log
@@ -297,6 +308,11 @@ Honest reading: on this model and a 0.90 target, nothing beats one-shot beyond n
 - Built recordings, replay, BYOK, limits and redaction (see Phase 8 tasks); recorded 7 demos; verified with `make demo-up` in Docker and Chrome.
 - Tests: 187 backend, 26 renderer, 35 frontend; ruff/lint/build clean.
 
+### 2026-12-05: Session 4 (continued, Phase 9)
+- Built the OpenAI adapter, provider-aware eval variants and the comparison config (see Phase 9 tasks). Models and prices taken from OpenAI's docs. No live call (no key).
+- Tests: 197 backend, 26 renderer, 35 frontend; ruff/lint/build clean.
+
 ## Next up
-1. Phase 9: OpenAI adapter (`openai_provider.py`, `check_key`, BYOK provider option, provider ablation in the benchmark). See PLAN.md §7.4, §17.
-2. Later, with an Anthropic key: re-run `make eval-ablation` on Claude Opus 5.5 with 3 repeats per cell and a 0.95 target; wire the CI smoke eval.
+1. With an OpenAI key: one live run (`LLM_PROVIDER=openai`, a sample design), then `providers.yaml` with the keys available.
+2. Phase 10: polish and ship (export zip/StackBlitz, README with architecture diagram + results, demo video, deploy). See PLAN.md §17.
+3. Later, with an Anthropic key: re-run `make eval-ablation` on Claude Opus 5.5 with 3 repeats per cell and a 0.95 target; wire the CI smoke eval.

@@ -109,7 +109,7 @@ def test_config_validation():
 async def test_runner_runs_every_sample_and_variant(settings, bench_dir):
     providers: list[tuple[str | None, FakeProvider]] = []
 
-    def factory(model):
+    def factory(model, provider=None):
         p = FakeProvider(critiques=[0.85, 0.95])
         providers.append((model, p))
         return p
@@ -160,7 +160,7 @@ async def test_runner_runs_every_sample_and_variant(settings, bench_dir):
 async def test_variant_settings_reach_the_run(settings, bench_dir):
     seen: list[FakeProvider] = []
 
-    def factory(model):
+    def factory(model, provider=None):
         seen.append(FakeProvider(critiques=[0.95]))
         return seen[-1]
 
@@ -177,7 +177,7 @@ async def test_variant_settings_reach_the_run(settings, bench_dir):
 
 
 async def test_eval_stops_on_repeated_rate_limits_and_resumes(settings, bench_dir):
-    def limited(_model):
+    def limited(_model, _provider=None):
         return FakeProvider(errors={"analyze": (None, LLMRateLimitError("slow down"))})
 
     res = resources(settings, limited)
@@ -192,7 +192,7 @@ async def test_eval_stops_on_repeated_rate_limits_and_resumes(settings, bench_di
     assert all(r["status"] == "failed" and r["error_kind"] == "rate_limited" for r in rows)
 
     # Resume with a working provider: failed runs are re-run only with retry_failed.
-    res.provider_factory = lambda _m: FakeProvider(critiques=[0.95])
+    res.provider_factory = lambda *_: FakeProvider(critiques=[0.95])
     meta = await EvalRunner(res, evals).run(
         config, bench, samples=bench.samples, variants=config.variants, eval_id=meta["id"]
     )
@@ -212,7 +212,7 @@ async def test_eval_stops_on_repeated_rate_limits_and_resumes(settings, bench_di
 
 
 async def test_eval_stops_at_its_cost_cap(settings, bench_dir):
-    res = resources(settings, lambda _m: FakeProvider(critiques=[0.95]))
+    res = resources(settings, lambda *_: FakeProvider(critiques=[0.95]))
     config, bench = load_config(bench_dir / "configs/ablation.yaml")
     config.max_total_cost_usd = 0.01  # the first run (3+ calls at $0.01) goes past it
     meta = await EvalRunner(res, EvalStore(settings.data_dir)).run(
@@ -223,7 +223,7 @@ async def test_eval_stops_at_its_cost_cap(settings, bench_dir):
 
 
 async def test_eval_checks_what_variants_need(settings, bench_dir):
-    res = resources(settings, lambda _m: FakeProvider(), rag=False)
+    res = resources(settings, lambda *_: FakeProvider(), rag=False)
     config, bench = load_config(bench_dir / "configs/ablation.yaml")
     with pytest.raises(EvalError, match="knowledge base is off"):
         await EvalRunner(res, EvalStore(settings.data_dir)).run(
@@ -255,7 +255,7 @@ async def test_design_system_samples_install_the_bundled_design_system(settings,
     bench = load_benchmark(d / "benchmark.yaml")
     config = EvalConfig.model_validate({"name": "ds", "variants": [{"name": "full"}]})
     systems = FakeDesignSystems()
-    res = resources(settings, lambda _m: FakeProvider(critiques=[0.95]), ds=systems)
+    res = resources(settings, lambda *_: FakeProvider(critiques=[0.95]), ds=systems)
     evals = EvalStore(settings.data_dir)
     meta = await EvalRunner(res, evals).run(
         config, bench, samples=bench.samples, variants=config.variants
@@ -267,7 +267,7 @@ async def test_design_system_samples_install_the_bundled_design_system(settings,
 
 
 async def test_costs_by_day_model_and_kind(settings, bench_dir):
-    res = resources(settings, lambda _m: FakeProvider(critiques=[0.95]))
+    res = resources(settings, lambda *_: FakeProvider(critiques=[0.95]))
     config, bench = load_config(bench_dir / "configs/ablation.yaml")
     await EvalRunner(res, EvalStore(settings.data_dir)).run(
         config, bench, samples=bench.select(["a"]), variants=config.select(["one_shot"])
@@ -308,7 +308,7 @@ async def test_evals_and_costs_api(settings, bench_dir):
 
     from tests.test_runs_api import build_app, start_run
 
-    res = resources(settings, lambda _m: FakeProvider(critiques=[0.95]))
+    res = resources(settings, lambda *_: FakeProvider(critiques=[0.95]))
     config, bench = load_config(bench_dir / "configs/ablation.yaml")
     meta = await EvalRunner(res, EvalStore(settings.data_dir)).run(
         config, bench, samples=bench.select(["a"]), variants=config.variants
@@ -334,7 +334,7 @@ async def test_evals_and_costs_api(settings, bench_dir):
 
 
 async def test_resume_closes_runs_left_running_by_a_killed_eval(settings, bench_dir):
-    res = resources(settings, lambda _m: FakeProvider(critiques=[0.95]))
+    res = resources(settings, lambda *_: FakeProvider(critiques=[0.95]))
     config, bench = load_config(bench_dir / "configs/ablation.yaml")
     evals = EvalStore(settings.data_dir)
     runner = EvalRunner(res, evals)

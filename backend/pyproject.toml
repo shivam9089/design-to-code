@@ -19,6 +19,7 @@ dependencies = [
     "fastembed>=0.9.1",
     "pgvector>=0.5.1",
     "langfuse>=3",
+    "openai>=3.65.0",
 ]
 
 [dependency-groups]

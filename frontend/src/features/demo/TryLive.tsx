@@ -2,8 +2,12 @@ import { useEffect, useState } from 'react'
 import type { DemoInfo } from '../../api/demo.ts'
 import { maskKey, useVisitorKey } from './visitorKey.ts'
 
-const PROVIDER_LABELS: Record<string, string> = { anthropic: 'Anthropic (Claude)', gemini: 'Google (Gemini)' }
-const KEY_HINTS: Record<string, string> = { anthropic: 'sk-ant-…', gemini: 'AIza…' }
+const PROVIDER_LABELS: Record<string, string> = {
+  anthropic: 'Anthropic (Claude)',
+  openai: 'OpenAI (GPT)',
+  gemini: 'Google (Gemini)',
+}
+const KEY_HINTS: Record<string, string> = { anthropic: 'sk-ant-…', openai: 'sk-…', gemini: 'AIza…' }
 
 /** Sidebar card: who pays for live runs here, and the visitor's key when one is set. */
 export function LiveAccess({ info }: { info: DemoInfo }) {

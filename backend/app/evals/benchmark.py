@@ -58,7 +58,9 @@ class Variant(BaseModel):
     design_system: bool = True  # use the sample's design system when it has one
     prompts: dict[str, int] = Field(default_factory=dict)  # e.g. {generate: 1}
     effort: dict[str, EffortLevel] = Field(default_factory=dict)  # e.g. {generate: medium}
-    model: str | None = None  # another model of the configured provider
+    # Another provider and/or model (the server needs that provider's key); unset = configured.
+    provider: Literal["anthropic", "gemini", "openai"] | None = None
+    model: str | None = None
 
     @model_validator(mode="after")
     def _check_steps(self) -> "Variant":

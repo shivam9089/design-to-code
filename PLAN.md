@@ -475,6 +475,8 @@ The Claude API has no free tier. Everything else in the stack (Postgres, local e
 | Claude Opus 5.5 | $4 / $20 | $0.50–1.50 |
 | Claude Sonnet 5.5 | $2 / $10 | $0.25–0.75 |
 | Claude Haiku 5.5 | $0.10 / $0.50 | $0.02–0.05 |
+| GPT-6.2 Sol (Phase 9) | $2 / $10 | ≈ Sonnet 5.5 |
+| GPT-6.2 Astra | $8 / $40 | ≈ 2× Opus 5.5 |
 
 These are estimates. Phase 1 logs real token usage per call, and this table gets replaced with measured numbers.
 

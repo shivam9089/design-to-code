@@ -37,7 +37,8 @@ A screenshot → React/Tailwind code agent. Python (FastAPI + LangGraph) backend
 - Design systems: `backend/app/designsys/` (`tokens.py` tokens.json → theme CSS, `colors.py` CSS colors + CIEDE2000, `palette.py` measured colors + token mapping, `components.py` uploaded components → chunks, `adherence.py` token use in code, `service.py` Postgres); API `app/api/design_systems.py`
 - Past generations: `backend/app/rag/examples.py` (CLIP + text embeddings, `generations` table); API `app/api/examples.py`. Startup of RAG + DS + examples: `app/rag/service.py` `open_knowledge()`
 - Vendored UI for generated code: `renderer/ui/` (shadcn/ui components, `theme.css` hand-written); import policy in `renderer/src/policy.ts` + `bundle.ts`
-- Claude adapter: `backend/app/llm/anthropic_provider.py`; prices: `backend/app/llm/pricing.py`
+- Adapters: `backend/app/llm/anthropic_provider.py`, `openai_provider.py`, `gemini_provider.py`; provider/model resolution + BYOK models: `registry.py`; prices: `pricing.py`
+- Provider comparison: `data/benchmark/configs/providers.yaml` (variants set `provider` + `model`; needs each provider's key)
 - Run data on disk: `data/runs/<run_id>/` (images, `analysis.json`, `files.json`, `events.jsonl`, `llm_calls.jsonl`, `iterations/<n>/`), gitignored
 - Evals: `backend/app/evals/` (`benchmark.py` YAML benchmark + configs/variants, `runner.py` sample × variant runs + `EvalStore`, `metrics.py` per-run metrics from the run folder, `report.py` summary/paired deltas/Markdown, `run.py` CLI); API `app/api/evals.py` (`/evals`, `/costs`); UI `frontend/src/features/evals/`; data `data/benchmark/` (benchmark.yaml, configs/, designs/)
 - Observability: `backend/app/observability/tracing.py` (Langfuse: trace id = run id, span per step, generation per LLM call via `TracingProvider`, scores); spend: `app/runs/costs.py` (daily cap `MAX_DAILY_COST_USD`, `list_cost_usd` = paid list price even on free tiers); accessibility: axe-core in `renderer/src/screenshot.ts` (`a11y: true` on /render)
@@ -46,7 +47,7 @@ A screenshot → React/Tailwind code agent. Python (FastAPI + LangGraph) backend
 
 ## Rules
 - LLM calls go through `backend/app/llm/` (provider interface). Agent nodes never import a vendor SDK directly.
-- Providers: `anthropic` (default model `claude-opus-5-5`) and `gemini` (default `gemini-3.8-flash`, free tier, used for development). Set `LLM_PROVIDER` / `LLM_MODEL` in `.env`.
+- Providers: `anthropic` (default model `claude-opus-5-5`), `openai` (default `gpt-6.2-sol`, Responses API) and `gemini` (default `gemini-3.8-flash`, free tier, used for development). Set `LLM_PROVIDER` / `LLM_MODEL` in `.env`. Every provider implements `check_key()` (free call, used before BYOK runs); every model a visitor can pick (`BYOK_MODELS`) needs a price in `pricing.py`.
 - Gemini free tier: Google may use the content, so only sample or public designs go there.
   - Opus 5.5: omit `thinking` (always on); set `output_config.effort` explicitly (default is `medium`).
   - No forced `tool_choice` (`any`/`tool`); use structured outputs instead.

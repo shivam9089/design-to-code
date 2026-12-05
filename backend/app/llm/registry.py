@@ -1,4 +1,4 @@
-from app.core.config import Settings
+from app.core.config import DEFAULT_MODELS, Settings
 from app.llm.base import LLMProvider
 
 # Models a visitor may pick with their own key (BYOK, PLAN.md §7.5); the first is the default.
@@ -6,6 +6,7 @@ from app.llm.base import LLMProvider
 BYOK_MODELS: dict[str, tuple[str, ...]] = {
     "anthropic": ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"),
     "gemini": ("gemini-3.8-flash", "gemini-3.5-flash-lite"),
+    "openai": ("gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6-luna"),
 }
 
 
@@ -21,8 +22,12 @@ def get_provider(
     name = provider or settings.llm_provider
     byok = api_key is not None
     if model is None:
-        model = BYOK_MODELS[name][0] if byok and name in BYOK_MODELS else None
-        model = model or settings.resolved_llm_model
+        if byok and name in BYOK_MODELS:
+            model = BYOK_MODELS[name][0]
+        elif name != settings.llm_provider:  # another provider on the server's keys (evals)
+            model = DEFAULT_MODELS.get(name, "")
+        else:
+            model = settings.resolved_llm_model
 
     if name == "anthropic":
         from app.llm.anthropic_provider import AnthropicProvider
@@ -47,9 +52,12 @@ def get_provider(
             busy_retries=settings.gemini_busy_retries,
         )
 
-    raise NotImplementedError(
-        f"LLM provider '{name}' is not implemented yet (planned for Phase 9)."
-    )
+    if name == "openai":
+        from app.llm.openai_provider import OpenAIProvider
+
+        return OpenAIProvider(model, api_key=api_key or _secret(settings.openai_api_key))
+
+    raise NotImplementedError(f"LLM provider '{name}' is not implemented.")
 
 
 def _secret(value) -> str | None:  # noqa: ANN001 - SecretStr | None

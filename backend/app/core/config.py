@@ -110,17 +110,22 @@ class Settings(BaseSettings):
 
     @property
     def server_key_configured(self) -> bool:
+        return self.key_configured(self.llm_provider)
+
+    def key_configured(self, provider: str) -> bool:
+        """Whether the server has its own key for `provider` (never the key itself)."""
         key = {
             "anthropic": self.anthropic_api_key,
             "gemini": self.gemini_api_key,
             "openai": self.openai_api_key,
-        }.get(self.llm_provider)
+        }.get(provider)
         return bool(key and key.get_secret_value())
 
 
 DEFAULT_MODELS = {
     "anthropic": "claude-opus-5-5",
     "gemini": "gemini-3.8-flash",  # most capable Flash model on the Gemini free tier
+    "openai": "gpt-6.2-sol",  # OpenAI's balanced GPT-6 model, priced like Sonnet 5.5
 }
 
 

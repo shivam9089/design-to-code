@@ -229,7 +229,7 @@ async def test_byok_rejections(settings):  # noqa: F811
     assert res.status_code == 400 and "doesn't accept" in res.json()["detail"]
 
     app, _ = byok_app(settings, provider)
-    assert (await _byok_post(app, {"provider": "openai"})).status_code == 400
+    assert (await _byok_post(app, {"provider": "ollama"})).status_code == 400
     assert (await _byok_post(app, {"provider": "gemini", "model": "gpt-9"})).status_code == 400
     assert (await _byok_post(app, {}, key="not a key")).status_code == 400
 

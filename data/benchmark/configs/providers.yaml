@@ -1,0 +1,32 @@
+# Provider comparison (PLAN.md §7.4, Phase 9): the full agent on each vendor's balanced and
+# flagship models: quality vs cost vs time. Each variant needs that provider's key in .env;
+# the eval refuses to start without them. Gemini runs on the free tier send the screenshots to
+# Google, which is fine for these benchmark designs.
+#   cd backend && uv run python -m app.evals.run --config ../data/benchmark/configs/providers.yaml
+# Drop variants you have no key for with --variants.
+name: providers
+description: Full agent on Claude, GPT and Gemini (balanced and flagship models).
+benchmark: benchmark.yaml
+baseline: claude_opus
+max_total_cost_usd: 25
+variants:
+  - name: claude_opus
+    label: Claude Opus 5.5
+    provider: anthropic
+    model: claude-opus-5-5
+  - name: claude_sonnet
+    label: Claude Sonnet 5.5
+    provider: anthropic
+    model: claude-sonnet-5-5
+  - name: gpt_sol
+    label: GPT-6.2 Sol
+    provider: openai
+    model: gpt-6.2-sol
+  - name: gpt_astra
+    label: GPT-6.2 Astra
+    provider: openai
+    model: gpt-6.2-astra
+  - name: gemini_flash
+    label: Gemini 3.8 Flash
+    provider: gemini
+    model: gemini-3.8-flash

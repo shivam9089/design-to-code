@@ -100,7 +100,7 @@ def markdown(meta: dict[str, Any], report: dict[str, Any]) -> str:
         "",
         meta.get("description") or "",
         "",
-        f"- Provider / model: {meta['provider']} / {meta['model']}",
+        f"- Provider / model: {_models(meta)}",
         f"- Samples: {len(meta['samples'])} · variants: {len(meta['variants'])} · "
         f"runs: {meta.get('done', 0)} of {meta.get('planned', 0)} · status: {meta['status']}"
         + (f" ({meta['stop_reason']})" if meta.get("stop_reason") else ""),
@@ -168,3 +168,15 @@ def markdown(meta: dict[str, Any], report: dict[str, Any]) -> str:
                 f"{v['injection_followed']} adversarial run(s)"
             )
     return "\n".join(lines).rstrip() + "\n"
+
+
+def _models(meta: dict) -> str:
+    """The configured provider/model, or each variant's when variants override them."""
+    default = f"{meta['provider']} / {meta['model']}"
+    overrides = [v for v in meta.get("variants", []) if v.get("provider") or v.get("model")]
+    if not overrides:
+        return default
+    return "per variant: " + ", ".join(
+        f"{v['name']} = {v.get('provider') or meta['provider']} / {v.get('model') or 'default'}"
+        for v in meta["variants"]
+    )

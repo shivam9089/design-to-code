@@ -87,7 +87,9 @@ async def main(argv: list[str]) -> int:
             bus=EventBus(store),
             renderer=RendererClient(settings.renderer_url, settings.renderer_timeout_s),
             knowledge=await open_knowledge(settings, stack),
-            provider_factory=lambda model: get_provider(settings, model=model),
+            provider_factory=lambda model, provider: get_provider(
+                settings, model=model, provider=provider
+            ),
         )
         runner = EvalRunner(res, evals)
         # `kill` / Ctrl-C: cancel cleanly so the eval is saved as "stopped" (resumable).
